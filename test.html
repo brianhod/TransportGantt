@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title></title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+        }
+        #table-container {
+            position: relative;
+            width: 100%;
+            height: 600px;
+            border: 1px solid #ccc;
+            overflow: hidden;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        
+        #header-canvas {
+            z-index: 2;
+            -moz-user-select: none;
+            -webkit-user-select: none;
+             user-select: none;
+        }
+        #scrollbar {
+            position: absolute;
+            right: 0;
+            top: 60px;
+            width: 16px;
+            height: calc(100% - 60px);
+            background-color: #f0f0f0;
+            z-index: 3;
+        }
+        #scroll-thumb {
+            position: absolute;
+            width: 100%;
+            height: 50px;
+            background-color: #aaa;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        #filter-inputs {
+            position: absolute;
+            top: 30px;
+            left: 0;
+            width: 100%;
+            height: 30px;
+            z-index: 4;
+        }
+        .filter-input {
+            position: absolute;
+            padding: 5px;
+            border: 1px solid #ccc;
+            box-sizing: border-box;
+            height: 100%;
+            border-right: none;
+        }
+        .filter-input:last-child {
+            border-right: 1px solid #ccc;
+        }
+        .loading-overlay {
+            position: absolute;
+            top: 60px;
+            left: 0;
+            right: 16px;
+            bottom: 0;
+            background: rgba(255, 255, 255, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            display: none;
+        }
+        .loading-spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .column-resize-handle {
+            position: absolute;
+            top: 0;
+            width: 6px;
+            height: 30px;
+            cursor: col-resize;
+            z-index: 5;
+            background-color: rgba(52, 152, 219, 0.3);
+        }
+        .column-resize-handle:hover {
+            background-color: rgba(52, 152, 219, 0.7);
+        }
+        .column-drop-indicator {
+            position: absolute;
+            height: 30px;
+            width: 3px;
+            background: #2196F3;
+            z-index: 10;
+            display: none;
+        }
+        .lock-icon {
+            width: 16px;
+            height: 16px;
+            background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23333"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>');
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+
+        .lock-icon.unlocked {
+            background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23333"><path d="M12 13c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6-5h-1V6c0-2.76-2.24-5-5-5-2.28 0-4.27 1.54-4.84 3.75-.14.54.18 1.08.72 1.22.53.14 1.08-.18 1.22-.72C9.44 3.93 10.63 3 12 3c1.65 0 3 1.35 3 3v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"/></svg>');
+        }
+    </style>
+</head>
+<body>
+    <div id="table-container">
+        <canvas id="header-canvas"></canvas>
+        <canvas id="table-canvas"></canvas>
+        <div id="scrollbar">
+            <div id="scroll-thumb"></div>
+        </div>
+        <div id="filter-inputs"></div>
+        <div class="loading-overlay" id="loading-overlay">
+            <div class="loading-spinner"></div>
+        </div>
+        <div class="column-drop-indicator" id="drop-indicator"></div>
+    </div>
+
+    <script>
+        let COLUMNS = [
+            { id: 'lock', name: '', width: 15, sortable: false, type: 'bool', showheadertext: false },
+            { id: 'id', name: 'ID', width: 100, sortable: true, type: 'number',showheadertext: true},
+            { id: 'name', name: 'Name', width: 100, sortable: true, type: 'string', showheadertext: true},
+            { id: 'starttime', name: 'StartTime', width: 100, sortable: true, type: 'time', showheadertext: true },
+            { id: 'endtime', name: 'Endtime', width: 100, sortable: true, type: 'time', showheadertext: true },
+            { id: 'regulardistance', name: 'RegDistance', width: 100, sortable: true, type: 'number', showheadertext: true },
+            { id: 'status1', name: '', width: 100, sortable: false, type: 'string', showheadertext: false },
+            { id: 'status2', name: '', width: 100, sortable: false, type: 'string', showheadertext: false }
+        ];
+
+        const ROW_COUNT = 100000;
+        const ROW_HEIGHT = 30;
+        const HEADER_HEIGHT = 30;
+        const FILTER_HEIGHT = 30;
+        const SCROLLBAR_WIDTH = 16;
+
+        function generateData() {
+            const data = [];
+            const names = ['Route', 'Path', 'Track', 'Line', 'Connection'];
+            
+            for (let i = 0; i < ROW_COUNT; i++) {
+                data.push({
+                    id: i + 1,
+                    name: `${names[i % names.length]}${Math.floor(i / names.length) + 1}`,
+                    starttime: new Date(Date.now() - Math.random() * 30 * 24 * 60 * 60 * 1000).toTimeString().split(' ')[0],
+                    endtime: new Date(Date.now() - Math.random() * 15 * 24 * 60 * 60 * 1000).toTimeString().split(' ')[0],
+                    regulardistance: Math.floor(Math.random() * 10000),
+                    lock: false,
+                    status1: Math.random() > 0.5 ? 'OK' : 'Error',
+                    status2: Math.random() > 0.5 ? 'OK' : 'Error'
+                });
+            }
+            return data;
+        }
+
+        class CanvasTable {
+            constructor(container, headerCanvas, tableCanvas, scrollThumb, filterInputs) {
+                this.data = generateData();
+                this.filteredData = [...this.data];
+                this.displayData = [];
+                this.sortColumns = [];
+                this.scrollTop = 0;
+                this.selectedRowId = null;
+                this.draggedColumnIndex = -1;
+                this.isScrolling = false;
+                this.isResizing = false;
+                this.resizeColumnIndex = -1;
+                this.resizeStartX = 0;
+                this.resizeStartWidth = 0;
+                this.resizeHandles = [];
+                this.modifierKeyPressed = false;
+                this.pendingOperations = 0;
+
+                this.container = document.getElementById(container);
+                this.headerCanvas = document.getElementById(headerCanvas);
+                this.tableCanvas = document.getElementById(tableCanvas);
+                this.scrollThumb = document.getElementById(scrollThumb);
+                this.filterInputs = document.getElementById(filterInputs);
+                this.loadingOverlay = document.getElementById('loading-overlay');
+                this.dropIndicator = document.getElementById('drop-indicator');
+
+                this.headerCtx = this.headerCanvas.getContext('2d');
+                this.tableCtx = this.tableCanvas.getContext('2d');
+
+                this.initWorker();
+                this.init();
+            }
+
+            initWorker() {
+                if (typeof Worker !== 'undefined') {
+                    const workerScript = `
+                        function performSort(data, columns, sortColumns) {
+                            if (!sortColumns.length) return data;
+                            return [...data].sort((a, b) => {
+                                for (const sort of sortColumns) {
+                                    const colDef = columns.find(c => c.id === sort.column);
+                                    if (!colDef) return 0;
+                                    let diff = 0;
+                                    if (colDef.type === 'date') {
+                                        diff = new Date(a[sort.column]) - new Date(b[sort.column]);
+                                    } else if (colDef.type === 'time') {
+                                        // Convert time string to seconds for comparison
+                                        const timeToSeconds = (t) => {
+                                            const [h, m, s] = t.split(':').map(Number);
+                                            return h * 3600 + m * 60 + s;
+                                        };
+                                        diff = timeToSeconds(a[sort.column]) - timeToSeconds(b[sort.column]);
+                                    } else if (colDef.type === 'number') {
+                                        diff = Number(a[sort.column]) - Number(b[sort.column]);
+                                    } else {
+                                        diff = String(a[sort.column]).localeCompare(String(b[sort.column]));
+                                    }
+                                    if (diff !== 0) return diff * sort.direction;
+                                }
+                                return 0;
+                            });
+                        }
+
+                        function performFilter(data, columns, filters) {
+                            return data.filter(row => 
+                                columns.every((col, i) => 
+                                    !filters[i] || 
+                                    String(row[col.id]).toLowerCase().includes(filters[i].toLowerCase())
+                                )
+                            );
+                        }
+
+                        self.addEventListener('message', (e) => {
+                            try {
+                                const result = e.data.type === 'sort' ?
+                                    performSort(e.data.data, e.data.columns, e.data.sortColumns) :
+                                    performFilter(e.data.data, e.data.columns, e.data.filters);
+                                
+                                self.postMessage({ 
+                                    type: e.data.type + '-complete', 
+                                    data: result 
+                                });
+                            } catch (error) {
+                                self.postMessage({ 
+                                    type: 'error', 
+                                    error: error.message 
+                                });
+                            }
+                        });
+                    `;
+
+                    const blob = new Blob([workerScript], { type: 'application/javascript' });
+                    this.worker = new Worker(URL.createObjectURL(blob));
+                    this.worker.onmessage = (e) => this.handleWorkerMessage(e);
+                    this.worker.onerror = (e) => {
+                        console.error('Worker error:', e);
+                        this.hideLoading();
+                    };
+                }
+            }
+
+            handleWorkerMessage(e) {
+                if (e.data.type === 'error') {
+                    console.error('Worker error:', e.data.error);
+                    this.hideLoading();
+                    return;
+                }
+
+                this.filteredData = e.data.data;
+                this.pendingOperations--;
+                if (this.pendingOperations === 0) {
+                    this.updateDisplayData();
+                    this.render();
+                    this.hideLoading();
+                }
+            }
+
+            init() {
+                this.resizeCanvases();
+                window.addEventListener('resize', () => this.resizeCanvases());
+                this.initFilters();
+                this.initEvents();
+                this.createResizeHandles();
+                this.filterData();
+                this.updateDisplayData();
+                this.render();
+            }
+
+            createResizeHandles() {
+                this.resizeHandles.forEach(handle => handle.remove());
+                this.resizeHandles = COLUMNS.map((col, i) => {
+                    const handle = document.createElement('div');
+                    handle.className = 'column-resize-handle';
+                    this.container.appendChild(handle);
+                    handle.addEventListener('mousedown', (e) => {
+                        this.isResizing = true;
+                        this.resizeColumnIndex = i;
+                        this.resizeStartX = e.clientX;
+                        this.resizeStartWidth = col.width;
+                        e.preventDefault();
+                    });
+                    return handle;
+                });
+                this.positionResizeHandles();
+            }
+
+            positionResizeHandles() {
+                let pos = 0;
+                COLUMNS.forEach((col, i) => {
+                    pos += col.width;
+                    if (this.resizeHandles[i]) {
+                        this.resizeHandles[i].style.left = `${pos - 3}px`;
+                    }
+                });
+            }
+
+            resizeCanvases() {
+                const width = this.container.clientWidth;
+                const height = this.container.clientHeight;
+
+                this.headerCanvas.width = width;
+                this.headerCanvas.height = HEADER_HEIGHT + FILTER_HEIGHT;
+                this.tableCanvas.width = width;
+                this.tableCanvas.height = height;
+
+                this.positionResizeHandles();
+                this.updateFilterInputs();
+                this.updateScrollThumb();
+                this.render();
+            }
+
+            initFilters() {
+                while (this.filterInputs.firstChild) {
+                    this.filterInputs.removeChild(this.filterInputs.firstChild);
+                }
+
+                let left = 0;
+                COLUMNS.forEach((col, i) => {
+                    const input = document.createElement('input');
+                    input.className = 'filter-input';
+                    input.style.left = `${left}px`;
+                    input.style.width = `${col.width}px`;
+                    input.placeholder = `Filter ${col.name}...`;
+                    input.addEventListener('input', () => this.filterData());
+                    this.filterInputs.appendChild(input);
+                    left += col.width;
+                });
+            }
+
+            updateFilterInputs() {
+                let left = 0;
+                Array.from(this.filterInputs.children).forEach((input, i) => {
+                    if (i >= COLUMNS.length || !COLUMNS[i]) return;
+                    input.style.left = `${left}px`;
+                    input.style.width = `${COLUMNS[i].width}px`;
+                    left += COLUMNS[i].width;
+                });
+            }
+
+            initEvents() {
+                document.addEventListener('keydown', (e) => {
+                    this.modifierKeyPressed = e.shiftKey || e.ctrlKey || e.metaKey;
+                });
+                document.addEventListener('keyup', () => {
+                    this.modifierKeyPressed = false;
+                });
+
+                this.headerCanvas.addEventListener('click', (e) => this.handleHeaderClick(e));
+                this.tableCanvas.addEventListener('click', (e) => this.handleRowClick(e));
+                this.scrollThumb.addEventListener('mousedown', (e) => this.startScrolling(e));
+                
+                document.addEventListener('mousemove', (e) => {
+                    if (this.isScrolling) this.handleScrollMove(e);
+                    if (this.isResizing) this.handleResizeMove(e);
+                });
+                document.addEventListener('mouseup', () => {
+                    this.isScrolling = false;
+                    this.isResizing = false;
+                });
+
+                this.container.addEventListener('wheel', (e) => this.handleWheel(e));
+
+                // Drag and drop events
+                this.headerCanvas.addEventListener('dragstart', (e) => this.handleDragStart(e));
+                this.headerCanvas.addEventListener('dragover', (e) => this.handleDragOver(e));
+                this.headerCanvas.addEventListener('dragend', (e) => this.handleDragEnd(e));
+                this.headerCanvas.draggable = true;
+            }
+
+            handleDragStart(e) {
+                
+                const rect = this.headerCanvas.getBoundingClientRect();
+						    const x = e.clientX - rect.left;
+						    this.draggedColumnIndex = this.getColumnIndexAtX(x);
+						    
+						    // Create empty image to replace drag ghost
+						    const img = new Image();
+						    img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+						    e.dataTransfer.setDragImage(img, 0, 0);
+						    
+						    // Required for Firefox
+						    e.dataTransfer.setData('text/plain', '');
+            }
+
+            handleDragOver(e) {
+                    e.preventDefault();
+                    if (this.draggedColumnIndex === -1) return;
+
+                    const rect = this.headerCanvas.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const newIndex = this.getColumnIndexAtX(x);
+
+                    if (newIndex !== this.draggedColumnIndex) {
+                        this.showDropIndicator(newIndex);
+                    }
+                }
+           
+            handleDragEnd(e) {
+                        const rect = this.headerCanvas.getBoundingClientRect();
+                        const x = e.clientX - rect.left;
+                        const newIndex = this.getColumnIndexAtX(x);
+                        
+                        if (newIndex !== -1 && newIndex !== this.draggedColumnIndex) {
+                            // Move column instead of swap
+                            const movedColumn = COLUMNS.splice(this.draggedColumnIndex, 1)[0];
+                            COLUMNS.splice(newIndex, 0, movedColumn);
+                            
+                            // Update UI components
+                            this.createResizeHandles();
+                            this.initFilters();
+                            this.positionResizeHandles();
+                            this.updateFilterInputs();
+                            this.render();
+                        }
+                        
+                        this.hideDropIndicator();
+                        this.draggedColumnIndex = -1;
+                    }
+
+            getColumnIndexAtX(x) {
+                let pos = 0;
+                for (let i = 0; i < COLUMNS.length; i++) {
+                    const width = COLUMNS[i].width;
+                    if (x < pos + width) {
+                        return i;
+                    }
+                    pos += width;
+                }
+                return COLUMNS.length - 1;
+            }
+
+            showDropIndicator(index) {
+                const pos = COLUMNS.slice(0, index + 1).reduce((sum, col) => sum + col.width, 0);
+                this.dropIndicator.style.left = `${pos}px`;
+                this.dropIndicator.style.display = 'block';
+            }
+
+            hideDropIndicator() {
+                this.dropIndicator.style.display = 'none';
+            }
+
+            swapColumns(oldIndex, newIndex) {
+                if (oldIndex === newIndex || 
+                    oldIndex < 0 || oldIndex >= COLUMNS.length ||
+                    newIndex < 0 || newIndex >= COLUMNS.length) return;
+
+                [COLUMNS[oldIndex], COLUMNS[newIndex]] = [COLUMNS[newIndex], COLUMNS[oldIndex]];
+
+                this.createResizeHandles();
+                this.initFilters();
+                this.positionResizeHandles();
+                this.updateFilterInputs();
+                this.render();
+
+                this.sortColumns = this.sortColumns.map(sort => ({
+                    column: sort.column === COLUMNS[oldIndex].id ? COLUMNS[newIndex].id :
+                           sort.column === COLUMNS[newIndex].id ? COLUMNS[oldIndex].id :
+                           sort.column,
+                    direction: sort.direction
+                }));
+            }
+
+            handleHeaderClick(e) {
+                const rect = this.headerCanvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                let pos = 0;
+                
+                for (const [i, col] of COLUMNS.entries()) {
+                    if (x >= pos && x <= pos + col.width) {
+                        if (col.sortable) this.handleSortClick(col.id, e);
+                        break;
+                    }
+                    pos += col.width;
+                }
+            }
+         
+            handleSortClick(colId, e) {
+			        const existingIndex = this.sortColumns.findIndex(s => s.column === colId);
+			        
+			        if (this.modifierKeyPressed) {
+			            // Multi-column sort mode
+			            if (existingIndex >= 0) {
+			                if (this.sortColumns[existingIndex].direction === 1) {
+			                    // Change to descending
+			                    this.sortColumns[existingIndex].direction = -1;
+			                } else {
+			                    // Remove sort
+			                    this.sortColumns.splice(existingIndex, 1);
+			                }
+			            } else {
+			                // Add new sort
+			                this.sortColumns.push({ column: colId, direction: 1 });
+			            }
+			        } else {
+			            // Single column three-state cycle
+			            if (existingIndex >= 0) {
+			                const currentDirection = this.sortColumns[existingIndex].direction;
+			                if (currentDirection === 1) {
+			                    // Second click: descending
+			                    this.sortColumns = [{ column: colId, direction: -1 }];
+			                } else {
+			                    // Third click: clear sort
+			                    this.sortColumns = [];
+			                }
+			            } else {
+			                // First click: ascending
+			                this.sortColumns = [{ column: colId, direction: 1 }];
+			            }
+			        }
+			        
+			        this.performSort();
+			    }
+            
+            // handleRowClick(e) {
+            //     const rect = this.tableCanvas.getBoundingClientRect();
+            //     const y = e.clientY - rect.top - HEADER_HEIGHT - FILTER_HEIGHT + this.scrollTop;
+            //     const rowIndex = Math.floor(y / ROW_HEIGHT);
+                
+            //     if (rowIndex >= 0 && rowIndex < this.filteredData.length) {
+            //         this.selectedRowId = this.filteredData[rowIndex].id;
+            //         alert(`Selected row ID: ${this.selectedRowId}`);
+            //         this.render();
+            //     }
+            // }
+
+            handleRowClick(e) {
+                const rect = this.tableCanvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top - HEADER_HEIGHT - FILTER_HEIGHT + this.scrollTop;
+                const rowIndex = Math.floor(y / ROW_HEIGHT);
+                
+                if (rowIndex >= 0 && rowIndex < this.filteredData.length) {
+                    // Check if click was on the lock column
+                    let columnX = 0;
+                    for (const col of COLUMNS) {
+                        if (x >= columnX && x <= columnX + col.width) {
+                            if (col.id === 'lock') {
+                                // Toggle lock state
+                                this.filteredData[rowIndex].lock = !this.filteredData[rowIndex].lock;
+                                this.render();
+                                return;
+                            }
+                            break;
+                        }
+                        columnX += col.width;
+                    }
+                    
+                    this.selectedRowId = this.filteredData[rowIndex].id;
+                    console.log(`Selected row ID: ${this.selectedRowId}`);
+                    this.render();
+                }
+            }
+
+            performSort() {
+                this.pendingOperations++;
+                this.showLoading();
+                this.selectedRowId = null;
+
+                if (this.worker) {
+                    this.worker.postMessage({
+                        type: 'sort',
+                        data: this.filteredData,
+                        columns: COLUMNS,
+                        sortColumns: this.sortColumns
+                    });
+                } else {
+                    this.filteredData = this.constructor.performSort(
+                        this.filteredData, COLUMNS, this.sortColumns
+                    );
+                    this.pendingOperations--;
+                    this.updateDisplayData();
+                    this.render();
+                    this.hideLoading();
+                }
+            }
+
+            filterData() {
+                this.pendingOperations++;
+                this.showLoading();
+                this.selectedRowId = null;
+                this.scrollTop = 0;
+                this.scrollThumb.style.top = '0';
+
+                const filters = Array.from(this.filterInputs.children).map(input => input.value);
+                
+                if (this.worker) {
+                    this.worker.postMessage({
+                        type: 'filter',
+                        data: this.data,
+                        columns: COLUMNS,
+                        filters
+                    });
+                } else {
+                    this.filteredData = this.constructor.performFilter(this.data, COLUMNS, filters);
+                    this.pendingOperations--;
+                    this.updateDisplayData();
+                    this.render();
+                    this.hideLoading();
+                }
+            }
+
+            updateDisplayData() {
+                const visibleHeight = this.tableCanvas.height - HEADER_HEIGHT - FILTER_HEIGHT;
+                const startRow = Math.floor(this.scrollTop / ROW_HEIGHT);
+                const endRow = startRow + Math.ceil(visibleHeight / ROW_HEIGHT) + 1;
+                this.displayData = this.filteredData.slice(startRow, endRow);
+            }
+
+            render() {
+                this.headerCtx.clearRect(0, 0, this.headerCanvas.width, this.headerCanvas.height);
+                this.tableCtx.clearRect(0, 0, this.tableCanvas.width, this.tableCanvas.height);
+                this.renderHeader();
+                this.renderRows();
+            }
+
+
+            renderHeader() {
+                this.headerCtx.fillStyle = '#e0e0e0';
+                this.headerCtx.fillRect(0, 0, this.headerCanvas.width, HEADER_HEIGHT);
+
+                this.headerCtx.font = 'bold 14px Arial'; // Set font once for all headers
+                this.headerCtx.textBaseline = 'middle';
+                this.headerCtx.fillStyle = '#333';
+
+                let x = 0;
+                COLUMNS.forEach(col => {
+                    const sortState = this.sortColumns.find(s => s.column === col.id);
+                    let text = col.name;
+
+                    // Add sorting indicator
+                    if (sortState) {
+                        text += sortState.direction === 1 ? ' ▲' : ' ▼';
+                    }
+
+                    // Draw header text with 10px padding
+                    this.drawTextWithEllipsis(
+                        this.headerCtx,
+                        text,
+                        x + 10, // X position with left padding
+                        HEADER_HEIGHT / 2, // Centered vertically
+                        col.width - 20 // Available width (total width - 20px padding)
+                    );
+
+                    // Draw right border
+                    this.headerCtx.strokeStyle = '#aaa';
+                    this.headerCtx.beginPath();
+                    this.headerCtx.moveTo(x + col.width, 0);
+                    this.headerCtx.lineTo(x + col.width, HEADER_HEIGHT);
+                    this.headerCtx.stroke();
+
+                    x += col.width;
+                });
+            }
+
+     		// In the renderRows method:
+            renderRows() {
+                const visibleWidth = this.tableCanvas.width - SCROLLBAR_WIDTH;
+                const visibleHeight = this.tableCanvas.height - HEADER_HEIGHT - FILTER_HEIGHT;
+                const startRow = Math.floor(this.scrollTop / ROW_HEIGHT);
+                const offsetY = HEADER_HEIGHT + FILTER_HEIGHT - (this.scrollTop % ROW_HEIGHT);
+
+                this.displayData.forEach((row, i) => {
+                    const y = offsetY + i * ROW_HEIGHT;
+                    const isSelected = row.id === this.selectedRowId;
+
+                    // Row background
+                    this.tableCtx.fillStyle = isSelected ? '#cce5ff' : 
+                        ((startRow + i) % 2 === 0 ? '#fff' : '#f9f9f9');
+                    this.tableCtx.fillRect(0, y, visibleWidth, ROW_HEIGHT);
+
+                    // Cell content
+                    let x = 0;
+                    COLUMNS.forEach(col => {
+                        if (col.id === 'lock') {
+                            // Only draw the lock icon, no text
+                            const iconSize = 16;
+                            const iconX = x + (col.width - iconSize) / 2;
+                            const iconY = y + (ROW_HEIGHT - iconSize) / 2;
+                            this.drawLockIcon(this.tableCtx, row.lock, iconX, iconY, iconSize);
+                        } else {
+                            let value = row[col.id];
+                            if (value instanceof Date) value = value.toLocaleDateString();
+                            this.tableCtx.fillStyle = '#333';
+                            this.drawTextWithEllipsis(this.tableCtx, String(value), x + 10, y + ROW_HEIGHT / 2, col.width - 20);
+                        }
+                        x += col.width;
+                    });
+
+                    // Horizontal line at bottom of row
+                    this.tableCtx.strokeStyle = '#eee';
+                    this.tableCtx.beginPath();
+                    this.tableCtx.moveTo(0, y + ROW_HEIGHT);
+                    this.tableCtx.lineTo(visibleWidth, y + ROW_HEIGHT);
+                    this.tableCtx.stroke();
+                });
+
+                // Vertical lines between columns
+                let xPos = 0;
+                this.tableCtx.strokeStyle = '#eee';
+                
+                
+                COLUMNS.forEach((col, i) => {
+                    if (i === COLUMNS.length - 1) return;
+                    xPos += col.width;
+                    this.tableCtx.beginPath();
+                    this.tableCtx.moveTo(xPos, offsetY);
+                    this.tableCtx.lineTo(xPos, offsetY + this.displayData.length * ROW_HEIGHT);
+                    this.tableCtx.stroke();
+                });
+                
+                
+                    // Add final line at the end of the last column
+                    //const totalWidth = COLUMNS.reduce((sum, col) => sum + col.width, 0);
+                    //this.tableCtx.beginPath();
+                    //this.tableCtx.moveTo(totalWidth, offsetY);
+                    //this.tableCtx.lineTo(totalWidth, offsetY + this.displayData.length * ROW_HEIGHT);
+                    //this.tableCtx.stroke();
+            }
+
+            drawTextWithEllipsis(ctx, text, x, y, maxWidth) {
+                text = String(text);
+                if (ctx.measureText(text).width <= maxWidth) {
+                    ctx.fillText(text, x, y);
+                    return;
+                }
+
+                let low = 0, high = text.length;
+                while (low < high) {
+                    const mid = Math.floor((low + high) / 2);
+                    const test = text.slice(0, mid) + '...';
+                    if (ctx.measureText(test).width <= maxWidth) low = mid + 1;
+                    else high = mid - 1;
+                }
+                ctx.fillText(text.slice(0, low) + '...', x, y);
+            }
+
+            showLoading() {
+                if (this.pendingOperations > 0) {
+                    this.loadingOverlay.style.display = 'flex';
+                }
+            }
+
+            hideLoading() {
+                if (this.pendingOperations === 0) {
+                    this.loadingOverlay.style.display = 'none';
+                }
+            }
+
+            updateScrollThumb() {
+                const visibleHeight = this.tableCanvas.height - HEADER_HEIGHT - FILTER_HEIGHT;
+                const totalHeight = this.filteredData.length * ROW_HEIGHT;
+                
+                if (totalHeight > visibleHeight) {
+                    const thumbHeight = Math.max(20, (visibleHeight / totalHeight) * visibleHeight);
+                    this.scrollThumb.style.height = `${thumbHeight}px`;
+                    const maxScroll = totalHeight - visibleHeight;
+                    this.scrollThumb.style.top = `${(this.scrollTop / maxScroll) * (visibleHeight - thumbHeight)}px`;
+                }
+            }
+
+            startScrolling(e) {
+                this.isScrolling = true;
+                this.scrollStartY = e.clientY;
+                this.scrollStartTop = parseFloat(this.scrollThumb.style.top) || 0;
+            }
+
+            handleScrollMove(e) {
+                const delta = e.clientY - this.scrollStartY;
+                const maxTop = this.scrollThumb.parentElement.offsetHeight - this.scrollThumb.offsetHeight;
+                const newTop = Math.max(0, Math.min(maxTop, this.scrollStartTop + delta));
+                const maxScroll = this.filteredData.length * ROW_HEIGHT - (this.tableCanvas.height - HEADER_HEIGHT - FILTER_HEIGHT);
+                this.scrollTop = (newTop / maxTop) * maxScroll;
+                this.scrollThumb.style.top = `${newTop}px`;
+                this.updateDisplayData();
+                this.render();
+            }
+
+            handleWheel(e) {
+                e.preventDefault();
+                const maxScroll = Math.max(0, this.filteredData.length * ROW_HEIGHT - 
+                    (this.tableCanvas.height - HEADER_HEIGHT - FILTER_HEIGHT));
+                this.scrollTop = Math.max(0, Math.min(maxScroll, this.scrollTop + e.deltaY));
+                this.updateScrollThumb();
+                this.updateDisplayData();
+                this.render();
+            }
+
+            handleResizeMove(e) {
+                const delta = e.clientX - this.resizeStartX;
+                const newWidth = Math.max(50, this.resizeStartWidth + delta);
+                COLUMNS[this.resizeColumnIndex].width = newWidth;
+                this.positionResizeHandles();
+                this.updateFilterInputs();
+                this.resizeCanvases();
+            }
+
+            drawLockIcon(ctx, isLocked, x, y, size = 16) {
+                ctx.save();
+                ctx.translate(x, y);
+                
+                // Set icon style
+                ctx.fillStyle = isLocked ? '#333' : 'transparent';
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+
+                // Lock body (same for both states)
+                ctx.beginPath();
+                ctx.roundRect(size * 0.25, size * 0.5, size * 0.5, size * 0.5, 4);
+                ctx.fill();
+                ctx.stroke();
+
+                // Lock shackle
+                ctx.beginPath();
+                if (isLocked) {
+                    // Closed lock (full circle)
+                    ctx.arc(size * 0.5, size * 0.4, size * 0.3, 0, Math.PI * 2);
+                } else {
+                    // Open lock (partial circle)
+                    ctx.arc(size * 0.5, size * 0.4, size * 0.3, Math.PI * 0.8, Math.PI * 0.2);
+                }
+                ctx.stroke();
+
+                ctx.restore();
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            new CanvasTable('table-container', 'header-canvas', 'table-canvas', 'scroll-thumb', 'filter-inputs');
+        });
+    </script>
+</body>
+</html>

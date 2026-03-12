@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TradingView Clone</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="trading-app">
+        <!-- Top Navigation Bar -->
+        <header class="app-header">
+            <div class="workspace-controls">
+                <button class="workspace-btn" id="workspace-btn">Workspaces <i class="fas fa-caret-down"></i></button>
+                <button class="new-workspace" id="new-workspace"><i class="fas fa-plus"></i></button>
+                <div class="workspace-dropdown" id="workspace-dropdown">
+                    <div class="workspace-list" id="workspace-list"></div>
+                </div>
+            </div>
+            <div class="symbol-search">
+                <input type="text" placeholder="Search symbol..." id="symbol-search">
+                <button class="search-btn"><i class="fas fa-search"></i></button>
+            </div>
+            <div class="timeframe-controls">
+                <select id="timeframe-select">
+                    <option value="1m">1m</option>
+                    <option value="5m">5m</option>
+                    <option value="15m">15m</option>
+                    <option value="1h">1h</option>
+                    <option value="4h">4h</option>
+                    <option value="1d" selected>1d</option>
+                    <option value="1w">1w</option>
+                </select>
+            </div>
+            <div class="user-actions">
+                <button class="user-btn"><i class="fas fa-user"></i></button>
+                <button class="settings-btn"><i class="fas fa-cog"></i></button>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <div class="app-content">
+            <!-- Left Sidebar -->
+            <aside class="left-sidebar">
+                <div class="panel-tabs">
+                    <button class="panel-tab active" data-panel="watchlist"><i class="fas fa-star"></i> Watchlist</button>
+                    <button class="panel-tab" data-panel="indicators"><i class="fas fa-chart-line"></i> Indicators</button>
+                    <button class="panel-tab" data-panel="screener"><i class="fas fa-filter"></i> Screener</button>
+                </div>
+                <div class="panel-content active" id="watchlist-panel">
+                    <div class="watchlist-header">
+                        <h3>My Watchlist</h3>
+                        <button class="add-symbol"><i class="fas fa-plus"></i></button>
+                    </div>
+                    <ul class="watchlist-items">
+                        <li data-symbol="BTC/USD">BTC/USD <span class="price">$36,542.12</span> <span class="change positive">+2.34%</span></li>
+                        <li data-symbol="ETH/USD">ETH/USD <span class="price">$1,985.76</span> <span class="change positive">+1.56%</span></li>
+                        <li data-symbol="AAPL">AAPL <span class="price">$189.34</span> <span class="change negative">-0.45%</span></li>
+                        <li data-symbol="TSLA">TSLA <span class="price">$235.67</span> <span class="change positive">+3.21%</span></li>
+                        <li data-symbol="SPX500">S&P 500 <span class="price">$4,567.89</span> <span class="change positive">+0.67%</span></li>
+                    </ul>
+                </div>
+                <div class="panel-content" id="indicators-panel">
+                    <div class="indicators-list">
+                        <h3>Technical Indicators</h3>
+                        <div class="indicator-category">
+                            <h4>Trend</h4>
+                            <ul>
+                                <li data-indicator="ema">EMA</li>
+                                <li data-indicator="sma">SMA</li>
+                                <li data-indicator="macd">MACD</li>
+                            </ul>
+                        </div>
+                        <div class="indicator-category">
+                            <h4>Momentum</h4>
+                            <ul>
+                                <li data-indicator="rsi">RSI</li>
+                                <li data-indicator="stoch">Stochastic</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-content" id="screener-panel">
+                    <h3>Market Screener</h3>
+                    <p>Coming soon...</p>
+                </div>
+            </aside>
+
+            <!-- Central Chart Area -->
+            <main class="chart-area">
+                <div class="layout-controls-top">
+                    <button class="layout-btn active" data-layout="1x1"><i class="fas fa-square"></i></button>
+                    <button class="layout-btn" data-layout="2x1"><i class="fas fa-grip-horizontal"></i></button>
+                    <button class="layout-btn" data-layout="1x2"><i class="fas fa-grip-vertical"></i></button>
+                    <button class="layout-btn" data-layout="2x2"><i class="fas fa-th-large"></i></button>
+                    <button class="add-panel-btn" id="add-panel-btn"><i class="fas fa-plus"></i> Add Panel</button>
+                </div>
+                <div class="layout-container">
+                    <div class="layout-grid" id="layout-grid">
+                        <!-- Panels will be dynamically inserted here -->
+                        <div class="panel chart-panel" data-panel-id="1">
+                            <div class="panel-header">
+                                <div class="panel-title">
+                                    <span class="symbol-display">BTC/USD</span>
+                                    <span class="price-display">$36,542.12</span>
+                                    <span class="change-display positive">+2.34%</span>
+                                </div>
+                                <div class="panel-actions">
+                                    <button class="panel-settings"><i class="fas fa-cog"></i></button>
+                                    <button class="panel-close"><i class="fas fa-times"></i></button>
+                                </div>
+                            </div>
+                            <div class="panel-content">
+                                <div class="chart-container" id="chart-1"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- Right Sidebar -->
+            <aside class="right-sidebar">
+                <div class="panel-tabs">
+                    <button class="panel-tab active" data-panel="orders"><i class="fas fa-exchange-alt"></i> Orders</button>
+                    <button class="panel-tab" data-panel="positions"><i class="fas fa-chart-pie"></i> Positions</button>
+                    <button class="panel-tab" data-panel="account"><i class="fas fa-wallet"></i> Account</button>
+                </div>
+                <div class="panel-content active" id="orders-panel">
+                    <div class="orders-header">
+                        <h3>Open Orders</h3>
+                        <div class="order-filters">
+                            <button class="filter-btn active">All</button>
+                            <button class="filter-btn">Buy</button>
+                            <button class="filter-btn">Sell</button>
+                        </div>
+                    </div>
+                    <table class="orders-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Type</th>
+                                <th>Price</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>BTC/USD</td>
+                                <td><span class="order-type buy">Buy</span></td>
+                                <td>$36,000.00</td>
+                                <td>0.05</td>
+                                <td><span class="order-status open">Open</span></td>
+                                <td><button class="cancel-order"><i class="fas fa-times"></i></button></td>
+                            </tr>
+                            <tr>
+                                <td>ETH/USD</td>
+                                <td><span class="order-type sell">Sell</span></td>
+                                <td>$2,000.00</td>
+                                <td>1.2</td>
+                                <td><span class="order-status filled">Filled</span></td>
+                                <td><button class="cancel-order" disabled><i class="fas fa-times"></i></button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="panel-content" id="positions-panel">
+                    <h3>Current Positions</h3>
+                    <table class="positions-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Size</th>
+                                <th>Entry</th>
+                                <th>Current</th>
+                                <th>PnL</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>BTC/USD</td>
+                                <td>0.1</td>
+                                <td>$35,200.00</td>
+                                <td>$36,542.12</td>
+                                <td><span class="pnl positive">+$1,342.12</span></td>
+                            </tr>
+                            <tr>
+                                <td>TSLA</td>
+                                <td>5</td>
+                                <td>$240.50</td>
+                                <td>$235.67</td>
+                                <td><span class="pnl negative">-$24.15</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="panel-content" id="account-panel">
+                    <h3>Account Summary</h3>
+                    <div class="account-metrics">
+                        <div class="metric">
+                            <span class="metric-label">Balance</span>
+                            <span class="metric-value">$25,342.67</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Equity</span>
+                            <span class="metric-value">$26,684.79</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Margin Used</span>
+                            <span class="metric-value">$1,342.12</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Free Margin</span>
+                            <span class="metric-value">$25,342.67</span>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        <!-- Bottom Status Bar -->
+        <footer class="status-bar">
+            <div class="connection-status">
+                <span class="status-indicator connected"></span>
+                <span>Connected</span>
+            </div>
+            <div class="server-time">
+                <span id="server-time">2023-11-15 14:35:22 UTC</span>
+            </div>
+            <div class="quick-actions">
+                <button class="quick-action" title="Take screenshot"><i class="fas fa-camera"></i></button>
+                <button class="quick-action" title="Toggle fullscreen"><i class="fas fa-expand"></i></button>
+            </div>
+        </footer>
+
+        <!-- Panel Type Selector Modal -->
+        <div class="modal" id="panel-type-modal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3>Add New Panel</h3>
+                    <button class="modal-close">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="panel-type-options">
+                        <div class="panel-type" data-type="chart">
+                            <i class="fas fa-chart-candlestick"></i>
+                            <span>Chart</span>
+                        </div>
+                        <div class="panel-type" data-type="watchlist">
+                            <i class="fas fa-star"></i>
+                            <span>Watchlist</span>
+                        </div>
+                        <div class="panel-type" data-type="orderbook">
+                            <i class="fas fa-book"></i>
+                            <span>Order Book</span>
+                        </div>
+                        <div class="panel-type" data-type="news">
+                            <i class="fas fa-newspaper"></i>
+                            <span>News</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

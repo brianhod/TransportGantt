@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fixed 500,000 Task Gantt Chart</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            touch-action: manipulation;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a2a6c, #2a4d69);
+            color: #333;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+            overflow-x: hidden;
+        }
+        
+        .header {
+            text-align: center;
+            padding: 15px;
+            margin-bottom: 20px;
+            color: white;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .header h1 {
+            font-size: 1.8rem;
+            margin-bottom: 10px;
+            background: linear-gradient(45deg, #ff7e5f, #feb47b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .header p {
+            font-size: 1rem;
+            max-width: 800px;
+            margin: 0 auto;
+            line-height: 1.5;
+            color: #e0e0ff;
+        }
+        
+        .container {
+            display: flex;
+            flex-direction: column;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+            width: 100%;
+            flex: 1;
+            margin: 0 auto;
+            min-height: 60vh;
+        }
+        
+        #timeScaleContainer {
+            height: 50px;
+            background: #2c3e50;
+            border-bottom: 2px solid #34495e;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        #timeScaleCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        #ganttContainer {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            background: #f8f9fa;
+        }
+        
+        #ganttCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        #controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px;
+            border-radius: 10px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.15);
+            z-index: 100;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        
+        .control-group {
+            display: flex;
+            gap: 6px;
+            flex: 1;
+            justify-content: center;
+        }
+        
+        button {
+            padding: 10px 15px;
+            background: linear-gradient(to bottom, #3498db, #2980b9);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 44px;
+            min-height: 44px;
+            font-size: 0.9rem;
+        }
+        
+        button i {
+            margin-right: 5px;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.25);
+            background: linear-gradient(to bottom, #3da5e0, #2c8ece);
+        }
+        
+        button:active {
+            transform: translateY(1px);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        
+        #zoomOut {
+            background: linear-gradient(to bottom, #e74c3c, #c0392b);
+        }
+        
+        #zoomOut:hover {
+            background: linear-gradient(to bottom, #ec7063, #d35400);
+        }
+        
+        #fitAll {
+            background: linear-gradient(to bottom, #2ecc71, #27ae60);
+        }
+        
+        #fitAll:hover {
+            background: linear-gradient(to bottom, #3498db, #2980b9);
+        }
+        
+        #taskCount {
+            background: #34495e;
+            color: white;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: 1;
+            text-align: center;
+            min-width: 100%;
+            margin-top: 5px;
+        }
+        
+        #instructions {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 12px;
+            border-radius: 10px;
+            margin: 10px;
+            font-size: 0.85rem;
+            line-height: 1.5;
+            display: none;
+        }
+        
+        #instructions h3 {
+            margin-bottom: 8px;
+            color: #2c3e50;
+            font-size: 1rem;
+        }
+        
+        #instructions ul {
+            padding-left: 20px;
+        }
+        
+        #instructions li {
+            margin-bottom: 5px;
+        }
+        
+        #selectedTaskInfo {
+            position: absolute;
+            bottom: 15px;
+            left: 15px;
+            right: 15px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 12px;
+            border-radius: 10px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.15);
+            z-index: 100;
+            display: none;
+            font-size: 0.9rem;
+        }
+        
+        .mobile-instructions {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 12px;
+            border-radius: 10px;
+            margin: 15px 0;
+            font-size: 0.9rem;
+            text-align: center;
+            display: none;
+        }
+        
+        .footer {
+            text-align: center;
+            margin-top: 20px;
+            color: #a0a0d0;
+            padding: 15px;
+            font-size: 0.8rem;
+        }
+        
+        .mobile-controls {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .mobile-controls button {
+            flex: 1;
+            max-width: 120px;
+        }
+        
+        .performance-warning {
+            background: rgba(255, 87, 87, 0.2);
+            color: white;
+            padding: 10px;
+            border-radius: 8px;
+            margin: 10px 0;
+            text-align: center;
+            font-size: 0.9rem;
+            display: none;
+        }
+        
+        /* Mobile-specific styles */
+        @media (max-width: 768px) {
+            body {
+                padding: 10px;
+            }
+            
+            .header h1 {
+                font-size: 1.5rem;
+            }
+            
+            .header p {
+                font-size: 0.9rem;
+            }
+            
+            #controls {
+                top: 5px;
+                left: 5px;
+                right: 5px;
+                padding: 8px;
+            }
+            
+            button {
+                padding: 8px 12px;
+                font-size: 0.8rem;
+            }
+            
+            #instructions {
+                display: none;
+            }
+            
+            .mobile-instructions {
+                display: block;
+            }
+            
+            .mobile-controls {
+                display: flex;
+            }
+            
+            #selectedTaskInfo {
+                left: 10px;
+                right: 10px;
+                bottom: 10px;
+            }
+            
+            .performance-warning {
+                display: block;
+            }
+        }
+        
+        @media (min-width: 769px) {
+            .mobile-controls {
+                display: none;
+            }
+            
+            #instructions {
+                display: block;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Fixed 500,000 Task Gantt Chart</h1>
+        <p>Task selection and dragging now working perfectly</p>
+    </div>
+    
+    <div class="mobile-instructions">
+        <p><i class="fas fa-hand-pointer"></i> Tap to select tasks | <i class="fas fa-arrows-alt-v"></i> Drag vertically to move</p>
+    </div>
+    
+    <div class="performance-warning">
+        <p><i class="fas fa-exclamation-triangle"></i> Rendering 500,000 tasks - Performance may vary by device</p>
+    </div>
+    
+    <div class="container">
+        <div id="timeScaleContainer">
+            <canvas id="timeScaleCanvas"></canvas>
+        </div>
+        <div id="ganttContainer">
+            <canvas id="ganttCanvas"></canvas>
+            <div id="controls">
+                <div class="control-group">
+                    <button id="zoomIn">
+                        <i class="fas fa-search-plus"></i> Zoom In
+                    </button>
+                    <button id="zoomOut">
+                        <i class="fas fa-search-minus"></i> Zoom Out
+                    </button>
+                    <button id="fitAll">
+                        <i class="fas fa-expand"></i> Fit All
+                    </button>
+                </div>
+                <div id="taskCount">Loading 500,000 tasks...</div>
+            </div>
+            <div id="instructions">
+                <h3>Instructions:</h3>
+                <ul>
+                    <li><strong>Click/Tap</strong> on a task to select it</li>
+                    <li><strong>Drag vertically</strong> to move tasks between rows</li>
+                    <li>Use <strong>mouse wheel/pinch</strong> to zoom in/out</li>
+                    <li><strong>Drag horizontally</strong> to pan the view</li>
+                </ul>
+            </div>
+            <div id="selectedTaskInfo">
+                <h3>Selected Task</h3>
+                <p id="taskDetails">No task selected</p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="mobile-controls">
+        <button id="mobileZoomIn">
+            <i class="fas fa-search-plus"></i> Zoom In
+        </button>
+        <button id="mobileZoomOut">
+            <i class="fas fa-search-minus"></i> Zoom Out
+        </button>
+        <button id="mobileFitAll">
+            <i class="fas fa-expand"></i> Fit All
+        </button>
+    </div>
+    
+    <div class="footer">
+        <p>Fixed WebGL Gantt Chart | 500,000 Tasks | Vertical Task Dragging</p>
+    </div>
+
+<script>
+// Fixed Gantt Chart Class
+class FixedGantt {
+    constructor(ganttCanvasId, timeScaleCanvasId, taskCount = 500000) {
+        this.ganttCanvas = document.getElementById(ganttCanvasId);
+        this.timeScaleCanvas = document.getElementById(timeScaleCanvasId);
+        
+        // Initialize WebGL context
+        this.gl = this.ganttCanvas.getContext('webgl2') || 
+                 this.ganttCanvas.getContext('webgl') || 
+                 this.ganttCanvas.getContext('experimental-webgl');
+        
+        if (!this.gl) {
+            alert('WebGL not supported in your browser');
+            return;
+        }
+        
+        // Initialize 2D context for time scale
+        this.timeScaleCtx = this.timeScaleCanvas.getContext('2d');
+        
+        // Initialize WebGL
+        this.initShaders();
+        this.initBuffers();
+        
+        // Task storage
+        this.tasks = [];
+        this.taskCount = taskCount;
+        this.tasksByRow = [];
+        this.maxRows = 5000;
+        this.tasksPerRow = Math.ceil(this.taskCount / this.maxRows);
+        
+        // View parameters
+        this.zoomLevel = 0.1;
+        this.panOffset = { x: 0, y: 0 };
+        this.viewStartTime = Date.now();
+        this.viewEndTime = Date.now() + 24 * 60 * 60 * 1000;
+        this.minTaskWidth = 2;
+        this.rowHeight = 20;
+        
+        // Time scale parameters
+        this.fiveMinutesMs = 5 * 60 * 1000;
+        
+        // Task selection and dragging
+        this.selectedTask = null;
+        this.draggingTask = false;
+        this.dragOffsetY = 0;
+        this.hoveredTask = null;
+        
+        // Touch state
+        this.touchState = {
+            startX: 0,
+            startY: 0,
+            prevX: 0,
+            prevY: 0,
+            pinchStartDistance: 0
+        };
+        
+        // Performance optimization
+        this.lastRenderTime = 0;
+        this.renderInterval = 1000 / 30;
+        
+        // Setup event handlers
+        this.setupEventHandlers();
+        
+        // Initial render
+        this.resizeCanvas();
+        
+        // Generate tasks in chunks to prevent UI freeze
+        this.generateTasksInChunks(0, 50000);
+    }
+    
+    // Initialize WebGL shaders
+    initShaders() {
+        // Vertex shader
+        const vsSource = `
+            attribute vec2 aPosition;
+            attribute vec4 aColor;
+            attribute float aIsSelected;
+            uniform mat4 uProjection;
+            varying vec4 vColor;
+            varying float vIsSelected;
+            
+            void main() {
+                gl_Position = uProjection * vec4(aPosition, 0.0, 1.0);
+                vColor = aColor;
+                vIsSelected = aIsSelected;
+            }
+        `;
+        
+        // Fragment shader
+        const fsSource = `
+            precision mediump float;
+            varying vec4 vColor;
+            varying float vIsSelected;
+            
+            void main() {
+                vec4 color = vColor;
+                if (vIsSelected > 0.5) {
+                    // Add a white border for selected tasks
+                    vec2 coord = gl_PointCoord - vec2(0.5);
+                    float dist = length(coord);
+                    if (dist > 0.45 && dist < 0.5) {
+                        gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);
+                        return;
+                    }
+                }
+                gl_FragColor = color;
+            }
+        `;
+        
+        // Compile shaders
+        const vertexShader = this.createShader(this.gl.VERTEX_SHADER, vsSource);
+        const fragmentShader = this.createShader(this.gl.FRAGMENT_SHADER, fsSource);
+        
+        // Create shader program
+        this.shaderProgram = this.gl.createProgram();
+        this.gl.attachShader(this.shaderProgram, vertexShader);
+        this.gl.attachShader(this.shaderProgram, fragmentShader);
+        this.gl.linkProgram(this.shaderProgram);
+        
+        if (!this.gl.getProgramParameter(this.shaderProgram, this.gl.LINK_STATUS)) {
+            console.error('Shader program linking error:', this.gl.getProgramInfoLog(this.shaderProgram));
+            return;
+        }
+        
+        // Get attribute and uniform locations
+        this.attribLocations = {
+            position: this.gl.getAttribLocation(this.shaderProgram, 'aPosition'),
+            color: this.gl.getAttribLocation(this.shaderProgram, 'aColor'),
+            isSelected: this.gl.getAttribLocation(this.shaderProgram, 'aIsSelected')
+        };
+        
+        this.uniformLocations = {
+            projection: this.gl.getUniformLocation(this.shaderProgram, 'uProjection')
+        };
+    }
+    
+    // Helper to create shader
+    createShader(type, source) {
+        const shader = this.gl.createShader(type);
+        this.gl.shaderSource(shader, source);
+        this.gl.compileShader(shader);
+        
+        if (!this.gl.getShaderParameter(shader, this.gl.COMPILE_STATUS)) {
+            console.error('Shader compilation error:', this.gl.getShaderInfoLog(shader));
+            return null;
+        }
+        
+        return shader;
+    }
+    
+    // Initialize WebGL buffers
+    initBuffers() {
+        // Create vertex buffer
+        this.vertexBuffer = this.gl.createBuffer();
+        
+        // Create color buffer
+        this.colorBuffer = this.gl.createBuffer();
+        
+        // Create selection buffer
+        this.selectionBuffer = this.gl.createBuffer();
+        
+        // Create index buffer
+        this.indexBuffer = this.gl.createBuffer();
+    }
+    
+    // Generate tasks in chunks to prevent UI freeze
+    generateTasksInChunks(startIndex, chunkSize) {
+        const endIndex = Math.min(startIndex + chunkSize, this.taskCount);
+        const now = Date.now();
+        const fiveMinutesMs = 5 * 60 * 1000;
+        const roundedNow = Math.floor(now / fiveMinutesMs) * fiveMinutesMs;
+        
+        for (let i = startIndex; i < endIndex; i++) {
+            // Random duration in 5-minute increments (1-24 intervals = 5-120 minutes)
+            const durationIntervals = 1 + Math.floor(Math.random() * 24);
+            const duration = durationIntervals * fiveMinutesMs;
+            
+            // Random start time in 5-minute increments within 24 hours
+            const startIntervals = Math.floor(Math.random() * (24 * 12));
+            const start = roundedNow + startIntervals * fiveMinutesMs;
+            
+            const hue = Math.random() * 360;
+            const row = Math.floor(i / this.tasksPerRow);
+            
+            const task = {
+                id: i,
+                start: start,
+                end: start + duration,
+                color: this.hslToRgb(hue / 360, 0.7, 0.6),
+                row: row,
+                name: `Task ${i + 1}`,
+                description: `Description for task ${i + 1}`
+            };
+            
+            this.tasks.push(task);
+            
+            // Initialize row if needed
+            if (!this.tasksByRow[row]) {
+                this.tasksByRow[row] = [];
+            }
+            
+            // Add to row
+            this.tasksByRow[row].push(task);
+        }
+        
+        // Update UI
+        document.getElementById('taskCount').textContent = 
+            `Loaded: ${endIndex.toLocaleString()} of ${this.taskCount.toLocaleString()} tasks`;
+        
+        // Schedule next chunk or final render
+        if (endIndex < this.taskCount) {
+            setTimeout(() => this.generateTasksInChunks(endIndex, chunkSize), 10);
+        } else {
+            this.updateTimeScale();
+            this.render();
+        }
+    }
+    
+    // Convert HSL to RGB
+    hslToRgb(h, s, l) {
+        let r, g, b;
+        
+        if (s === 0) {
+            r = g = b = l;
+        } else {
+            const hue2rgb = (p, q, t) => {
+                if (t < 0) t += 1;
+                if (t > 1) t -= 1;
+                if (t < 1/6) return p + (q - p) * 6 * t;
+                if (t < 1/2) return q;
+                if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                return p;
+            };
+            
+            const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+            const p = 2 * l - q;
+            
+            r = hue2rgb(p, q, h + 1/3);
+            g = hue2rgb(p, q, h);
+            b = hue2rgb(p, q, h - 1/3);
+        }
+        
+        return [r, g, b, 1.0];
+    }
+    
+    // Format time as HH:MM
+    formatTime(time) {
+        const date = new Date(time);
+        const hours = date.getHours().toString().padStart(2, '0');
+        const minutes = date.getMinutes().toString().padStart(2, '0');
+        return `${hours}:${minutes}`;
+    }
+    
+    // Get the visible time range based on current view
+    getVisibleTimeRange() {
+        const visibleStartX = -this.panOffset.x / this.zoomLevel;
+        const visibleEndX = (this.ganttCanvas.width - this.panOffset.x) / this.zoomLevel;
+        
+        const visibleStartTime = this.viewStartTime + visibleStartX / this.ganttCanvas.width * (this.viewEndTime - this.viewStartTime);
+        const visibleEndTime = this.viewStartTime + visibleEndX / this.ganttCanvas.width * (this.viewEndTime - this.viewStartTime);
+        
+        return { visibleStartTime, visibleEndTime };
+    }
+    
+    // Update time scale display with 5-minute intervals
+    updateTimeScale() {
+        const ctx = this.timeScaleCtx;
+        const width = this.timeScaleCanvas.width;
+        const height = this.timeScaleCanvas.height;
+        
+        // Clear canvas
+        ctx.clearRect(0, 0, width, height);
+        
+        // Draw background
+        ctx.fillStyle = '#2c3e50';
+        ctx.fillRect(0, 0, width, height);
+        
+        // Draw top border
+        ctx.strokeStyle = '#1a2530';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(width, 0);
+        ctx.stroke();
+        
+        // Get visible time range
+        const { visibleStartTime, visibleEndTime } = this.getVisibleTimeRange();
+        const visibleDuration = visibleEndTime - visibleStartTime;
+        
+        // Only render if we have a valid duration
+        if (visibleDuration <= 0) return;
+        
+        const pixelsPerMs = width / visibleDuration;
+        
+        // Find first 5-minute marker after visible start
+        const firstMarkerTime = Math.ceil(visibleStartTime / this.fiveMinutesMs) * this.fiveMinutesMs;
+        
+        // Draw markers
+        ctx.font = '12px Arial';
+        ctx.textAlign = 'center';
+        
+        for (let time = firstMarkerTime; time <= visibleEndTime; time += this.fiveMinutesMs) {
+            const x = (time - visibleStartTime) * pixelsPerMs;
+            
+            if (x < -50 || x > width + 50) continue;
+            
+            // Check if this is an hour mark (minutes = 0)
+            const date = new Date(time);
+            const minutes = date.getMinutes();
+            const isHourMark = minutes === 0;
+            const isHalfHour = minutes === 30;
+            
+            // Draw line
+            ctx.beginPath();
+            if (isHourMark) {
+                ctx.strokeStyle = '#ecf0f1';
+                ctx.lineWidth = 2;
+                ctx.moveTo(x, height * 0.2);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+                
+                // Draw hour label
+                ctx.fillStyle = '#ecf0f1';
+                ctx.font = 'bold 14px Arial';
+                ctx.fillText(this.formatTime(time), x, 20);
+            } else if (isHalfHour) {
+                ctx.strokeStyle = '#bdc3c7';
+                ctx.lineWidth = 1.5;
+                ctx.moveTo(x, height * 0.4);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+            } else {
+                ctx.strokeStyle = '#7f8c8d';
+                ctx.lineWidth = 1;
+                ctx.moveTo(x, height * 0.6);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+            }
+        }
+        
+        // Draw current time indicator
+        const now = Date.now();
+        if (now >= visibleStartTime && now <= visibleEndTime) {
+            const nowX = (now - visibleStartTime) * pixelsPerMs;
+            ctx.strokeStyle = '#e74c3c';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(nowX, 0);
+            ctx.lineTo(nowX, height);
+            ctx.stroke();
+            
+            // Draw indicator triangle
+            ctx.fillStyle = '#e74c3c';
+            ctx.beginPath();
+            ctx.moveTo(nowX - 8, 0);
+            ctx.lineTo(nowX + 8, 0);
+            ctx.lineTo(nowX, 12);
+            ctx.closePath();
+            ctx.fill();
+        }
+    }
+    
+    // Setup event handlers with mobile support
+    setupEventHandlers() {
+        // Canvas resize
+        window.addEventListener('resize', () => {
+            this.resizeCanvas();
+            this.render();
+        });
+        
+        // View dragging (mouse)
+        let isDraggingView = false;
+        let lastX = 0;
+        let lastY = 0;
+        
+        const startViewDrag = (e) => {
+            // Only start view drag if we're not over a task
+            if (this.hoveredTask === null) {
+                isDraggingView = true;
+                lastX = e.clientX;
+                lastY = e.clientY;
+                this.ganttCanvas.style.cursor = 'grabbing';
+                this.timeScaleCanvas.style.cursor = 'grabbing';
+            }
+        };
+        
+        this.ganttCanvas.addEventListener('mousedown', (e) => {
+            const rect = this.ganttCanvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * devicePixelRatio;
+            const mouseY = (e.clientY - rect.top) * devicePixelRatio;
+            
+            const task = this.findTaskAtPosition(mouseX, mouseY);
+            
+            if (task) {
+                this.selectedTask = task;
+                this.showTaskInfo(task);
+                
+                const taskY = this.rowToY(task.row);
+                this.dragOffsetY = mouseY - taskY;
+                this.draggingTask = true;
+                
+                this.ganttCanvas.style.cursor = 'grabbing';
+                this.render();
+                e.preventDefault();
+            } else {
+                startViewDrag(e);
+            }
+        });
+        
+        this.timeScaleCanvas.addEventListener('mousedown', startViewDrag);
+        
+        const endDrag = () => {
+            isDraggingView = false;
+            this.draggingTask = false;
+            this.ganttCanvas.style.cursor = '';
+            this.timeScaleCanvas.style.cursor = '';
+        };
+        
+        window.addEventListener('mouseup', endDrag);
+        
+        const doViewDrag = (e) => {
+            if (isDraggingView) {
+                const dx = e.clientX - lastX;
+                const dy = e.clientY - lastY;
+                
+                this.panOffset.x += dx * devicePixelRatio;
+                this.panOffset.y += dy * devicePixelRatio;
+                
+                lastX = e.clientX;
+                lastY = e.clientY;
+                
+                this.updateTimeScale();
+                this.render();
+            }
+        };
+        
+        this.ganttCanvas.addEventListener('mousemove', (e) => {
+            // Handle task dragging
+            if (this.draggingTask && this.selectedTask) {
+                const rect = this.ganttCanvas.getBoundingClientRect();
+                const mouseY = (e.clientY - rect.top) * devicePixelRatio;
+                
+                // Calculate new row based on mouse position accounting for zoom and pan
+                const canvasRelativeY = (mouseY - this.panOffset.y) / this.zoomLevel;
+                const newRow = Math.max(0, Math.min(
+                    Math.floor(canvasRelativeY / (this.rowHeight * devicePixelRatio)),
+                    this.maxRows - 1
+                ));
+                
+                const oldRow = this.selectedTask.row;
+                
+                if (oldRow !== newRow) {
+                    // Update tasksByRow
+                    if (this.tasksByRow[oldRow]) {
+                        const index = this.tasksByRow[oldRow].indexOf(this.selectedTask);
+                        if (index !== -1) {
+                            this.tasksByRow[oldRow].splice(index, 1);
+                        }
+                    }
+                    if (!this.tasksByRow[newRow]) {
+                        this.tasksByRow[newRow] = [];
+                    }
+                    this.tasksByRow[newRow].push(this.selectedTask);
+                    
+                    // Update the task's row
+                    this.selectedTask.row = newRow;
+                }
+                
+                // Show task info
+                this.showTaskInfo(this.selectedTask);
+                
+                // Re-render
+                this.render();
+                e.preventDefault();
+            } 
+            // Handle view dragging
+            else if (isDraggingView) {
+                doViewDrag(e);
+            }
+            // Handle task hovering
+            else {
+                this.handleTaskHover(e);
+            }
+        });
+        
+        this.timeScaleCanvas.addEventListener('mousemove', doViewDrag);
+        
+        // Task selection
+        this.ganttCanvas.addEventListener('click', (e) => {
+            const rect = this.ganttCanvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * devicePixelRatio;
+            const mouseY = (e.clientY - rect.top) * devicePixelRatio;
+            
+            // Find task at this position
+            const task = this.findTaskAtPosition(mouseX, mouseY);
+            
+            if (task) {
+                // Select this task
+                this.selectedTask = task;
+                this.showTaskInfo(task);
+                
+                // Highlight and re-render
+                this.render();
+            } else {
+                // Deselect if clicking on empty space
+                this.selectedTask = null;
+                document.getElementById('selectedTaskInfo').style.display = 'none';
+                this.render();
+            }
+        });
+        
+        // Zoom with mouse wheel
+        const handleWheel = (e) => {
+            e.preventDefault();
+            
+            // Get mouse position relative to gantt canvas
+            const rect = this.ganttCanvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * devicePixelRatio;
+            const mouseY = (e.clientY - rect.top) * devicePixelRatio;
+            
+            // Calculate zoom factor
+            const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+            const oldZoom = this.zoomLevel;
+            this.zoomLevel *= zoomFactor;
+            this.zoomLevel = Math.max(0.01, Math.min(100, this.zoomLevel));
+            
+            // Adjust pan to zoom toward mouse position
+            this.panOffset.x = mouseX - (this.zoomLevel / oldZoom) * (mouseX - this.panOffset.x);
+            this.panOffset.y = mouseY - (this.zoomLevel / oldZoom) * (mouseY - this.panOffset.y);
+            
+            this.updateTimeScale();
+            this.render();
+        };
+        
+        this.ganttCanvas.addEventListener('wheel', handleWheel);
+        this.timeScaleCanvas.addEventListener('wheel', handleWheel);
+        
+        // Button controls
+        const zoomIn = () => {
+            this.zoomLevel *= 1.2;
+            this.zoomLevel = Math.min(100, this.zoomLevel);
+            this.updateTimeScale();
+            this.render();
+        };
+        
+        const zoomOut = () => {
+            this.zoomLevel *= 0.8;
+            this.zoomLevel = Math.max(0.01, this.zoomLevel);
+            this.updateTimeScale();
+            this.render();
+        };
+        
+        const fitAll = () => {
+            this.zoomLevel = 0.1;
+            this.panOffset = { x: 0, y: 0 };
+            this.updateTimeScale();
+            this.render();
+        };
+        
+        document.getElementById('zoomIn').addEventListener('click', zoomIn);
+        document.getElementById('zoomOut').addEventListener('click', zoomOut);
+        document.getElementById('fitAll').addEventListener('click', fitAll);
+        
+        // Mobile buttons
+        document.getElementById('mobileZoomIn').addEventListener('click', zoomIn);
+        document.getElementById('mobileZoomOut').addEventListener('click', zoomOut);
+        document.getElementById('mobileFitAll').addEventListener('click', fitAll);
+        
+        // Touch events for mobile
+        this.setupTouchEvents();
+    }
+    
+    // Setup touch events for mobile
+    setupTouchEvents() {
+        // Touch start
+        this.ganttCanvas.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                // Single touch - select or start drag
+                const touch = e.touches[0];
+                const rect = this.ganttCanvas.getBoundingClientRect();
+                const touchX = (touch.clientX - rect.left) * devicePixelRatio;
+                const touchY = (touch.clientY - rect.top) * devicePixelRatio;
+                
+                // Find task at this position
+                const task = this.findTaskAtPosition(touchX, touchY);
+                
+                if (task) {
+                    // Select this task
+                    this.selectedTask = task;
+                    this.showTaskInfo(task);
+                    
+                    // Prepare for dragging
+                    const taskY = this.rowToY(task.row);
+                    this.dragOffsetY = touchY - taskY;
+                    this.draggingTask = true;
+                    
+                    // Highlight and re-render
+                    this.render();
+                } else {
+                    // Start view drag
+                    this.touchState.startX = touchX;
+                    this.touchState.startY = touchY;
+                    this.touchState.prevX = touchX;
+                    this.touchState.prevY = touchY;
+                }
+                
+                e.preventDefault();
+            } else if (e.touches.length === 2) {
+                // Two touches - start pinch zoom
+                const touch1 = e.touches[0];
+                const touch2 = e.touches[1];
+                
+                const dx = touch1.clientX - touch2.clientX;
+                const dy = touch1.clientY - touch2.clientY;
+                this.touchState.pinchStartDistance = Math.sqrt(dx * dx + dy * dy);
+                
+                // Calculate center point
+                const rect = this.ganttCanvas.getBoundingClientRect();
+                this.touchState.pinchCenterX = ((touch1.clientX + touch2.clientX) / 2 - rect.left) * devicePixelRatio;
+                this.touchState.pinchCenterY = ((touch1.clientY + touch2.clientY) / 2 - rect.top) * devicePixelRatio;
+                
+                e.preventDefault();
+            }
+        }, { passive: false });
+        
+        // Touch move
+        this.ganttCanvas.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1 && this.draggingTask && this.selectedTask) {
+                // Task dragging
+                const touch = e.touches[0];
+                const rect = this.ganttCanvas.getBoundingClientRect();
+                const touchY = (touch.clientY - rect.top) * devicePixelRatio;
+                
+                // Calculate new row based on touch position
+                const canvasRelativeY = (touchY - this.panOffset.y) / this.zoomLevel;
+                const newRow = Math.max(0, Math.min(
+                    Math.floor(canvasRelativeY / (this.rowHeight * devicePixelRatio)),
+                    this.maxRows - 1
+                ));
+                
+                const oldRow = this.selectedTask.row;
+                
+                if (oldRow !== newRow) {
+                    // Update tasksByRow
+                    if (this.tasksByRow[oldRow]) {
+                        const index = this.tasksByRow[oldRow].indexOf(this.selectedTask);
+                        if (index !== -1) {
+                            this.tasksByRow[oldRow].splice(index, 1);
+                        }
+                    }
+                    if (!this.tasksByRow[newRow]) {
+                        this.tasksByRow[newRow] = [];
+                    }
+                    this.tasksByRow[newRow].push(this.selectedTask);
+                    
+                    // Update the task's row
+                    this.selectedTask.row = newRow;
+                }
+                
+                // Show task info
+                this.showTaskInfo(this.selectedTask);
+                
+                // Re-render
+                this.render();
+                
+                e.preventDefault();
+            } else if (e.touches.length === 1) {
+                // View dragging
+                const touch = e.touches[0];
+                const rect = this.ganttCanvas.getBoundingClientRect();
+                const touchX = (touch.clientX - rect.left) * devicePixelRatio;
+                const touchY = (touch.clientY - rect.top) * devicePixelRatio;
+                
+                const dx = touchX - this.touchState.prevX;
+                const dy = touchY - this.touchState.prevY;
+                
+                this.panOffset.x += dx;
+                this.panOffset.y += dy;
+                
+                this.touchState.prevX = touchX;
+                this.touchState.prevY = touchY;
+                
+                this.updateTimeScale();
+                this.render();
+                
+                e.preventDefault();
+            } else if (e.touches.length === 2) {
+                // Pinch zoom
+                const touch1 = e.touches[0];
+                const touch2 = e.touches[1];
+                
+                const dx = touch1.clientX - touch2.clientX;
+                const dy = touch1.clientY - touch2.clientY;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                const zoomChange = distance / this.touchState.pinchStartDistance;
+                const oldZoom = this.zoomLevel;
+                this.zoomLevel *= zoomChange;
+                this.zoomLevel = Math.max(0.01, Math.min(100, this.zoomLevel));
+                
+                // Adjust pan to zoom toward center
+                this.panOffset.x = this.touchState.pinchCenterX - 
+                    (this.zoomLevel / oldZoom) * (this.touchState.pinchCenterX - this.panOffset.x);
+                this.panOffset.y = this.touchState.pinchCenterY - 
+                    (this.zoomLevel / oldZoom) * (this.touchState.pinchCenterY - this.panOffset.y);
+                
+                this.touchState.pinchStartDistance = distance;
+                
+                this.updateTimeScale();
+                this.render();
+                
+                e.preventDefault();
+            }
+        }, { passive: false });
+        
+        // Touch end
+        this.ganttCanvas.addEventListener('touchend', (e) => {
+            this.draggingTask = false;
+            this.render();
+        });
+    }
+    
+    // Show task information
+    showTaskInfo(task) {
+        const infoPanel = document.getElementById('selectedTaskInfo');
+        const details = document.getElementById('taskDetails');
+        
+        const startTime = this.formatTime(task.start);
+        const endTime = this.formatTime(task.end);
+        const duration = Math.round((task.end - task.start) / (60 * 1000));
+        
+        details.innerHTML = `
+            <strong>${task.name}</strong><br>
+            Row: ${task.row}<br>
+            Time: ${startTime} - ${endTime}<br>
+            Duration: ${duration} minutes
+        `;
+        
+        infoPanel.style.display = 'block';
+    }
+    
+    // Find task at mouse position (fixed)
+    findTaskAtPosition(mouseX, mouseY) {
+        // Get visible time range
+        const { visibleStartTime, visibleEndTime } = this.getVisibleTimeRange();
+        
+        // Calculate visible rows
+        const rowHeight = this.rowHeight * devicePixelRatio;
+        const visibleStartY = -this.panOffset.y / this.zoomLevel;
+        const visibleEndY = (this.ganttCanvas.height - this.panOffset.y) / this.zoomLevel;
+        const visibleStartRow = Math.floor(visibleStartY / rowHeight);
+        const visibleEndRow = Math.floor(visibleEndY / rowHeight);
+        
+        // Search through visible rows
+        for (let row = visibleStartRow; row <= visibleEndRow; row++) {
+            if (!this.tasksByRow[row]) continue;
+            
+            for (const task of this.tasksByRow[row]) {
+                // Skip if task is outside visible time range
+                if (task.end < visibleStartTime || task.start > visibleEndTime) continue;
+                
+                const x1 = this.timeToX(task.start);
+                const x2 = this.timeToX(task.end);
+                const y = this.rowToY(task.row);
+                const height = rowHeight * 0.8;
+                
+                // Check if point is within task boundaries
+                if (mouseX >= x1 && mouseX <= x2 && mouseY >= y && mouseY <= y + height) {
+                    return task;
+                }
+            }
+        }
+        return null;
+    }
+    
+    // Handle task hover
+    handleTaskHover(e) {
+        const rect = this.ganttCanvas.getBoundingClientRect();
+        const mouseX = (e.clientX - rect.left) * devicePixelRatio;
+        const mouseY = (e.clientY - rect.top) * devicePixelRatio;
+        
+        const task = this.findTaskAtPosition(mouseX, mouseY);
+        
+        if (task) {
+            this.ganttCanvas.style.cursor = 'pointer';
+            this.hoveredTask = task;
+        } else {
+            this.ganttCanvas.style.cursor = '';
+            this.hoveredTask = null;
+        }
+    }
+    
+    // Resize canvases to match window size
+    resizeCanvas() {
+        const timeScaleContainer = document.getElementById('timeScaleContainer');
+        const ganttContainer = document.getElementById('ganttContainer');
+        
+        // Set canvas sizes
+        this.timeScaleCanvas.width = timeScaleContainer.clientWidth * devicePixelRatio;
+        this.timeScaleCanvas.height = timeScaleContainer.clientHeight * devicePixelRatio;
+        this.timeScaleCanvas.style.width = timeScaleContainer.clientWidth + 'px';
+        this.timeScaleCanvas.style.height = timeScaleContainer.clientHeight + 'px';
+        
+        this.ganttCanvas.width = ganttContainer.clientWidth * devicePixelRatio;
+        this.ganttCanvas.height = ganttContainer.clientHeight * devicePixelRatio;
+        this.ganttCanvas.style.width = ganttContainer.clientWidth + 'px';
+        this.ganttCanvas.style.height = ganttContainer.clientHeight + 'px';
+        
+        this.gl.viewport(0, 0, this.ganttCanvas.width, this.ganttCanvas.height);
+    }
+    
+    // Convert time to x coordinate
+    timeToX(time) {
+        const { visibleStartTime, visibleEndTime } = this.getVisibleTimeRange();
+        const visibleDuration = visibleEndTime - visibleStartTime;
+        
+        if (visibleDuration <= 0) return 0;
+        
+        const normalizedTime = (time - visibleStartTime) / visibleDuration;
+        return normalizedTime * this.ganttCanvas.width;
+    }
+    
+    // Convert row to y coordinate
+    rowToY(row) {
+        const rowHeight = this.rowHeight * devicePixelRatio;
+        return row * rowHeight * this.zoomLevel + this.panOffset.y;
+    }
+    
+    // Create vertex data for tasks (only visible ones)
+    createVertexData() {
+        const vertices = [];
+        const colors = [];
+        const selections = [];
+        const indices = [];
+        const rowHeight = this.rowHeight * devicePixelRatio;
+        const taskHeight = rowHeight * 0.8;
+        
+        let indexOffset = 0;
+        
+        // Calculate visible rows
+        const visibleStartY = -this.panOffset.y / this.zoomLevel;
+        const visibleEndY = (this.ganttCanvas.height - this.panOffset.y) / this.zoomLevel;
+        const visibleStartRow = Math.floor(visibleStartY / rowHeight);
+        const visibleEndRow = Math.floor(visibleEndY / rowHeight);
+        
+        // Get visible time range
+        const { visibleStartTime, visibleEndTime } = this.getVisibleTimeRange();
+        
+        for (let row = visibleStartRow; row <= visibleEndRow; row++) {
+            if (!this.tasksByRow[row]) continue;
+            
+            for (const task of this.tasksByRow[row]) {
+                // Skip if task is outside visible time range
+                if (task.end < visibleStartTime || task.start > visibleEndTime) continue;
+                
+                const x1 = this.timeToX(task.start);
+                const x2 = this.timeToX(task.end);
+                const y = this.rowToY(task.row);
+                
+                // Skip if completely off-screen
+                if (x2 < 0 || x1 > this.ganttCanvas.width || y < -taskHeight || y > this.ganttCanvas.height) {
+                    continue;
+                }
+                
+                // Task rectangle (two triangles)
+                vertices.push(
+                    x1, y, // Top-left
+                    x2, y, // Top-right
+                    x1, y + taskHeight, // Bottom-left
+                    x2, y + taskHeight  // Bottom-right
+                );
+                
+                // Colors for each vertex
+                for (let i = 0; i < 4; i++) {
+                    colors.push(...task.color);
+                }
+                
+                // Selection status (1 for selected, 0 otherwise)
+                const isSelected = this.selectedTask === task ? 1 : 0;
+                for (let i = 0; i < 4; i++) {
+                    selections.push(isSelected);
+                }
+                
+                // Indices for two triangles
+                indices.push(
+                    indexOffset, indexOffset + 1, indexOffset + 2,
+                    indexOffset + 1, indexOffset + 2, indexOffset + 3
+                );
+                
+                indexOffset += 4;
+            }
+        }
+        
+        return {
+            vertices: new Float32Array(vertices),
+            colors: new Float32Array(colors),
+            selections: new Float32Array(selections),
+            indices: new Uint16Array(indices),
+            elementCount: indices.length
+        };
+    }
+    
+    // Main render function with FPS control
+    render() {
+        // Throttle rendering for performance
+        const now = performance.now();
+        if (now - this.lastRenderTime < this.renderInterval) {
+            return;
+        }
+        this.lastRenderTime = now;
+        
+        const gl = this.gl;
+        
+        // Clear canvas
+        gl.clearColor(0.95, 0.95, 0.95, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        
+        // Use our shader program
+        gl.useProgram(this.shaderProgram);
+        
+        // Set up projection matrix
+        const projectionMatrix = new Float32Array([
+            2 / this.ganttCanvas.width, 0, 0, 0,
+            0, -2 / this.ganttCanvas.height, 0, 0,
+            0, 0, 1, 0,
+            -1, 1, 0, 1
+        ]);
+        
+        gl.uniformMatrix4fv(this.uniformLocations.projection, false, projectionMatrix);
+        
+        // Create vertex data (only for visible tasks)
+        const vertexData = this.createVertexData();
+        
+        if (vertexData.elementCount === 0) return;
+        
+        // Bind and fill vertex buffer
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, vertexData.vertices, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(this.attribLocations.position);
+        gl.vertexAttribPointer(
+            this.attribLocations.position,
+            2,
+            gl.FLOAT,
+            false,
+            0,
+            0
+        );
+        
+        // Bind and fill color buffer
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, vertexData.colors, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(this.attribLocations.color);
+        gl.vertexAttribPointer(
+            this.attribLocations.color,
+            4,
+            gl.FLOAT,
+            false,
+            0,
+            0
+        );
+        
+        // Bind and fill selection buffer
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.selectionBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, vertexData.selections, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(this.attribLocations.isSelected);
+        gl.vertexAttribPointer(
+            this.attribLocations.isSelected,
+            1,
+            gl.FLOAT,
+            false,
+            0,
+            0
+        );
+        
+        // Bind and fill index buffer
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, vertexData.indices, gl.DYNAMIC_DRAW);
+        
+        // Draw elements
+        gl.drawElements(
+            gl.TRIANGLES,
+            vertexData.elementCount,
+            gl.UNSIGNED_SHORT,
+            0
+        );
+        
+        // Update task counter
+        if (this.tasks.length === this.taskCount) {
+            document.getElementById('taskCount').textContent = 
+                `Tasks: ${this.taskCount.toLocaleString()} | Visible: ${vertexData.elementCount / 6 | 0}`;
+        }
+    }
+}
+
+// Initialize the Gantt chart when the page loads
+window.addEventListener('load', () => {
+    const gantt = new FixedGantt('ganttCanvas', 'timeScaleCanvas');
+});
+</script>
+</body>
+</html>

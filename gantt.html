@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{ --row-h:24px; --table-w:560px; --font:12px/1.3 system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif; }
+    *{box-sizing:border-box}
+    html,body{margin:0;font:var(--font);color:#111;background:#fff}
+    .app{position:relative}
+    .top{border-bottom:1px solid #e5e7eb;padding:8px 12px;background:#fff;position:sticky;top:0;z-index:10}
+    .top h1{font-size:14px;margin:0 0 6px 0;font-weight:600}
+    #slider{width:100%;height:64px;display:block}
+    .main{display:grid;grid-template-columns: var(--table-w) 1fr 12px; height:calc(100vh - 160px); min-height:360px}
+    .left{position:relative;overflow:hidden;border-right:1px solid #e5e7eb;background:#fff}
+    .right{position:relative;overflow:hidden}
+    .left .header,.right .header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #e5e7eb}
+    .left .header{display:grid;grid-template-columns: 80px 140px 100px 120px 120px;align-items:center;height:36px;padding:0 8px;font-weight:600}
+    .left .body{position:absolute;top:36px;bottom:0;left:0;right:0;overflow:hidden}
+    canvas,svg{display:block}
+    #leftCanvas{position:absolute;inset:0}
+    .rows .pad{height:0}
+    .row.sel{outline:2px solid #2563eb; outline-offset:-2px; background:#eff6ff}
+    .right .header{height:36px;display:flex;align-items:center;padding:0 8px;gap:8px}
+    .gantt-wrap{position:absolute;top:36px;bottom:0;left:0;right:0}
+    .stack{position:relative;width:100%;height:100%}
+    #gridCanvas{position:absolute;inset:0}
+    #barsCanvas{position:absolute;inset:0}
+    /* Enable pointer events so we can track mouse for crosshair/tooltip */
+    #overlayCanvas{position:absolute;inset:0;pointer-events:auto}
+    .muted{color:#6b7280}
+    .pill{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .pill input{width:120px}
+    
+    .hscroll{position:absolute;left:0;right:0;bottom:0;height:12px;background:#f3f4f6;border-top:1px solid #e5e7eb}
+    .hthumb{position:absolute;top:2px;bottom:2px;background:#9ca3af;border-radius:6px;cursor:ew-resize}
+    .hthumb:hover{background:#6b7280}
+
+    .vscroll{position:relative;background:#f3f4f6}
+    .thumb{position:absolute;left:0;right:0;background:#9ca3af;border-radius:6px;cursor:ns-resize}
+    .thumb:hover{background:#6b7280}
+    select,button{font:inherit;padding:4px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;cursor:pointer}
+    button:hover{background:#f9fafb}
+    .tooltip{position:absolute;z-index:20;background:#111;color:#fff;padding:6px 8px;border-radius:6px;font-size:12px;pointer-events:none;transform:translate(8px,8px);box-shadow:0 4px 10px rgba(0,0,0,.25);opacity:0;transition:opacity .08s}
+    .tooltip .k{color:#9ca3af;margin-right:6px}
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="pill">
+      <span class="muted">Visible rows:</span>
+      <span id="visibleCount">–</span>
+      <span class="muted" style="margin-left:12px">Row range:</span>
+      <span id="rowRange">–</span>
+      <span class="muted" style="margin-left:12px">Zoom:</span>
+      <input id="zoomRange" type="range" min="0" max="100" value="0" />
+      <span class="muted" style="margin-left:12px">Renderer:</span>
+      <select id="rendererSel">
+        <option value="auto" selected>Auto (Offscreen2D → WebGL2 → 2D)</option>
+        <option value="webgl2">WebGL2</option>
+        <option value="2d">2D Canvas</option>
+      </select>
+      <button id="exportPngBtn" title="Export current viewport as PNG">Export PNG</button>
+    </div>
+    <svg id="slider" height="64"></svg>
+  </div>
+
+  <div class="main">
+    <div class="left" id="leftPane">
+      <div class="header">
+        <div>ID</div><div>Name</div><div>Distance</div><div>From Time</div><div>To Time</div>
+      </div>
+      <div class="body">
+        <!-- Left table is rendered on this canvas -->
+        <canvas id="leftCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="right" id="rightPane">
+      <div class="header">
+        <svg id="xaxis" width="100%" height="24"></svg>
+      </div>
+      <div class="gantt-wrap">
+        <div class="stack">
+          <canvas id="gridCanvas"></canvas>
+          <canvas id="barsCanvas"></canvas>
+          <canvas id="overlayCanvas"></canvas>
+          <div id="tooltip" class="tooltip"></div>
+        </div>
+        <div class="hscroll" id="hscroll"><div class="hthumb" id="hthumb"></div></div>
+      </div>
+    </div>
+
+    <div class="vscroll" id="vscroll">
+      <div class="thumb" id="thumb"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ===== Time domain (minutes) =====
+  const START_MIN = 0;
+  const END_MIN = 300;
+
+  // Lock timeline to exactly START_MIN..END_MIN (disables zoom/brush/hscroll pan)
+  const LOCK_FULL_TIMELINE = false;
+
+  // ===== Utilities =====
+  // Simple linear scale for numeric minutes
+  function makeScale(domain, range){
+    let d0 = +domain[0], d1 = +domain[1];
+    let r0 = range[0], r1 = range[1];
+    const s = (x)=> r0 + ((x - d0)/(d1 - d0)) * (r1 - r0);
+    s.invert = (px)=> (d0 + ((px - r0)/(r1 - r0)) * (d1 - d0));
+    s.domain = (d)=>{ if(!d) return [d0, d1]; d0 = +d[0]; d1 = +d[1]; return s; };
+    s.range = (r)=>{ if(!r) return [r0, r1]; r0 = r[0]; r1 = r[1]; return s; };
+    return s;
+  }
+
+
+  // Snap a [min,max] domain to step minutes (default 5) to keep grid/ticks aligned
+  function snapDomainToStep(domain, stepMin=5, minSpan=5){
+    let a = +domain[0], b = +domain[1];
+    if(a > b){ const t=a; a=b; b=t; }
+    // snap edges
+    a = Math.round(a/stepMin) * stepMin;
+    b = Math.round(b/stepMin) * stepMin;
+    if(b - a < minSpan) b = a + minSpan;
+    // clamp to global bounds
+    a = Math.max(START_MIN, Math.min(a, END_MIN - minSpan));
+    b = Math.max(a + minSpan, Math.min(b, END_MIN));
+    return [a, b];
+  }
+
+  // Generate ticks every 5 minutes over [d0, d1]
+  function generateMinuteTicks(d0, d1, stepMin=5){
+    const ticks = [];
+    const start = Math.ceil(d0/stepMin)*stepMin;
+    for(let t=start; t<=d1; t+=stepMin){ ticks.push(t); }
+    return ticks;
+  }
+
+  // Format minutes as H:MM
+  function fmtMin(m){
+    const total = Math.max(0, Math.floor(m + 1e-9));
+    const h = Math.floor(total/60);
+    const mm = total % 60;
+    return h + ':' + String(mm).padStart(2,'0');
+  }
+
+  function lockFullTimeline(){
+    if(!LOCK_FULL_TIMELINE) return;
+    xDomain = [START_MIN, END_MIN];
+    xScale.domain(xDomain);
+  }
+  const ROWS = 10_000_000;
+  const ROW_H = 24;
+  const BUFFER = 20;
+
+  // ===== State =====
+  let xDomain = [START_MIN, END_MIN];
+  let xRange = [0, 1000];
+  let xScale = makeScale(xDomain, xRange);
+  let baseRow = 0;
+  let viewportRows = 50;
+  let hoveredRel = -1;    // row index within viewport (0..)
+  let selectedAbs = -1;   // absolute row index or -1
+  let crossX = -1, crossY = -1; // crosshair position in overlay coords
+
+  // ===== Elements =====
+  const leftPane = document.getElementById('leftPane');
+  const rightPane = document.getElementById('rightPane');
+  const axisSvg = document.getElementById('xaxis');
+  const sliderSvg = document.getElementById('slider');
+  const gridCanvas = document.getElementById('gridCanvas');
+  const barsCanvas = document.getElementById('barsCanvas');
+  const overlayCanvas = document.getElementById('overlayCanvas');
+  const vscroll = document.getElementById('vscroll');
+  const thumb = document.getElementById('thumb');
+  // Horizontal time scrollbar
+  const hscroll = document.getElementById('hscroll');
+  const hthumb = document.getElementById('hthumb');
+  const visibleCountEl = document.getElementById('visibleCount');
+  const rowRangeEl = document.getElementById('rowRange');
+  const zoomRange = document.getElementById('zoomRange');
+  // Disable zoom control when timeline is locked
+  zoomRange.disabled = LOCK_FULL_TIMELINE;
+  const rendererSel = document.getElementById('rendererSel');
+  const tooltip = document.getElementById('tooltip');
+  const exportPngBtn = document.getElementById('exportPngBtn');
+  const leftCanvas = document.getElementById('leftCanvas');
+
+  // ===== Data generator =====
+  function mulberry32(a){ return function(){ let t=a+=0x6D2B79F5; t=Math.imul(t^(t>>>15), t|1); t^=t+Math.imul(t^(t>>>7), t|61); return ((t^(t>>>14))>>>0)/4294967296; } }
+  function getRow(i){
+    const rng = mulberry32(i + 1);
+    const id = i + 1;
+    const name = `Item ${id}`;
+    const distance = (rng()*1000 + 10).toFixed(1) + ' km';
+    const maxStart = END_MIN - 10;
+    const start = Math.floor(rng() * maxStart); // minutes
+    const dur = Math.floor(rng() * 60) + 5; // 5..65 minutes
+    const end = Math.min(END_MIN, start + dur);
+    return { id, name, distance, start, end };
+  }
+
+  // ===== Axis (SVG) =====
+  function drawAxis(){
+    const w = axisSvg.clientWidth || axisSvg.getBoundingClientRect().width;
+    axisSvg.setAttribute('width', w); axisSvg.setAttribute('height', 24);
+    while(axisSvg.firstChild) axisSvg.removeChild(axisSvg.firstChild);
+    const ticks = generateMinuteTicks(xDomain[0], xDomain[1], 5);
+    ticks.forEach(t=>{
+      const x = xScale(t);
+      const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+      line.setAttribute('x1',x); line.setAttribute('x2',x); line.setAttribute('y1',0); line.setAttribute('y2',24);
+      line.setAttribute('stroke','#e5e7eb'); axisSvg.appendChild(line);
+      const text=document.createElementNS('http://www.w3.org/2000/svg','text');
+      text.textContent = fmtMin(t); text.setAttribute('x', x+2); text.setAttribute('y', 12); text.setAttribute('dominant-baseline','middle'); text.setAttribute('class','axis');
+      axisSvg.appendChild(text);
+    });
+  }
+
+  function initSlider(){
+    const w = sliderSvg.clientWidth || sliderSvg.getBoundingClientRect().width; const h = 64;
+    sliderSvg.setAttribute('width', w); sliderSvg.setAttribute('height', h);
+    while(sliderSvg.firstChild) sliderSvg.removeChild(sliderSvg.firstChild);
+    const overview = makeScale([START_MIN, END_MIN],[0,w]);
+    const base=document.createElementNS('http://www.w3.org/2000/svg','line'); base.setAttribute('x1',0); base.setAttribute('x2',w); base.setAttribute('y1',h-22); base.setAttribute('y2',h-22); base.setAttribute('stroke','#e5e7eb'); sliderSvg.appendChild(base);
+    generateMinuteTicks(START_MIN, END_MIN, 5).forEach(t=>{ const x=overview(t); const l=document.createElementNS('http://www.w3.org/2000/svg','line'); l.setAttribute('x1',x); l.setAttribute('x2',x); l.setAttribute('y1',8); l.setAttribute('y2',h-22); l.setAttribute('stroke','#f0f0f0'); sliderSvg.appendChild(l); });
+    const brush=document.createElementNS('http://www.w3.org/2000/svg','rect'); brush.setAttribute('y',8); brush.setAttribute('height',h-30); brush.setAttribute('rx',4); brush.setAttribute('fill','rgba(59,130,246,.15)'); brush.setAttribute('stroke','rgba(59,130,246,.9)'); sliderSvg.appendChild(brush);
+    function syncBrush(){ const x0=overview(xDomain[0]), x1=overview(xDomain[1]); brush.setAttribute('x', Math.min(x0,x1)); brush.setAttribute('width', Math.max(10, Math.abs(x1-x0))); }
+    syncBrush();
+    if(LOCK_FULL_TIMELINE){
+      // No interactions when locked
+      sliderSvg._refresh = initSlider;
+      return;
+    }
+    let mode=null, startX=0, startSel=[0,0];
+    function hit(px){ const a=+brush.getAttribute('x'), b=a+ +brush.getAttribute('width'); const pad=6; if(Math.abs(px-a)<pad) return 'left'; if(Math.abs(px-b)<pad) return 'right'; if(px>a&&px<b) return 'move'; return 'right'; }
+    sliderSvg.addEventListener('mousedown',e=>{ const rect=sliderSvg.getBoundingClientRect(); const px=e.clientX-rect.left; mode=hit(px); startX=px; startSel=[+brush.getAttribute('x'), +brush.getAttribute('width')]; e.preventDefault(); });
+    window.addEventListener('mousemove',e=>{ if(!mode) return; const rect=sliderSvg.getBoundingClientRect(); const px=e.clientX-rect.left; const dx=px-startX; let x=startSel[0], w=startSel[1]; if(mode==='move'){ x+=dx; } else if(mode==='left'){ x+=dx; w-=dx; } else if(mode==='right'){ w+=dx; } x=Math.max(0, Math.min(x, (sliderSvg.clientWidth||w) - 10)); w=Math.max(10, Math.min(w, (sliderSvg.clientWidth||w)-x)); brush.setAttribute('x', x); brush.setAttribute('width', w); xDomain = snapDomainToStep([ overview.invert(x), overview.invert(x+w) ], 5, 5); xScale.domain(xDomain); drawAxis(); renderAll(); });
+    window.addEventListener('mouseup',()=>{ mode=null; });
+    sliderSvg._refresh = initSlider;
+  }
+
+  // ===== Grid Canvas (2D) =====
+  function drawGrid(){
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    const w = gridCanvas.clientWidth, h = gridCanvas.clientHeight;
+    const ctx = gridCanvas.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    const ticks = generateMinuteTicks(xDomain[0], xDomain[1], 5);
+    ctx.beginPath(); ctx.lineWidth=1; ctx.strokeStyle='#e5e7eb';
+    for (const t of ticks){ const x = xScale(+t)+.5; ctx.moveTo(x,0); ctx.lineTo(x,h); }
+    ctx.stroke();
+    // row stripes
+    ctx.fillStyle = '#fafafa';
+    for(let i=0;i<viewportRows+BUFFER*2;i+=2){ ctx.fillRect(0, i*ROW_H, w, ROW_H); }
+  }
+
+  // ===== Bars data =====
+  function collectBars(){
+    const count = Math.min(ROWS - baseRow, viewportRows + BUFFER*2);
+    const bars = new Float32Array(count * 4); // x,y,w,h
+    const colors = new Float32Array(count * 3); // r,g,b
+    for (let i=0;i<count;i++){
+      const r = baseRow + i;
+      const {start,end} = getRow(r);
+      const x0 = xScale(start), x1 = xScale(end);
+      const y = i*ROW_H + (ROW_H*0.2);
+      bars[i*4+0] = x0;
+      bars[i*4+1] = y;
+      bars[i*4+2] = Math.max(2, x1 - x0);
+      bars[i*4+3] = ROW_H*0.6;
+      const hue=((r*9301+49297)%233280)/233280;
+      function h2rgb(h){ const a=0.6,l=0.55; const c=(1-Math.abs(2*l-1))*a; const hp=h*6; const x=c*(1-Math.abs((hp%2)-1)); let rr=0,gg=0,bb=0; if(hp<1){rr=c;gg=x;} else if(hp<2){rr=x;gg=c;} else if(hp<3){gg=c;bb=x;} else if(hp<4){gg=x;bb=c;} else if(hp<5){rr=x;bb=c;} else {rr=c;bb=x;} const m=l-c/2; return [rr+m,gg+m,bb+m]; }
+      const [rr,gg,bb]=h2rgb(hue);
+      colors[i*3+0]=rr; colors[i*3+1]=gg; colors[i*3+2]=bb;
+    }
+    return {bars, colors};
+  }
+
+  // ===== Bars renderers =====
+  function drawBars2D(ctx, bars, colors){
+    for(let i=0;i<bars.length;i+=4){
+      const x=bars[i], y=bars[i+1], w=bars[i+2], h=bars[i+3];
+      const cidx=(i/4)*3;
+      const r=colors[cidx], g=colors[cidx+1], b=colors[cidx+2];
+      ctx.fillStyle = `rgb(${(r*255)|0}, ${(g*255)|0}, ${(b*255)|0})`;
+      ctx.fillRect(x,y,w,h);
+      ctx.strokeStyle='rgba(17,24,39,.3)'; ctx.strokeRect(x,y,w,h);
+    }
+  }
+
+  // Single WebGLBars class
+  class WebGLBars {
+    constructor(canvas){
+      this.canvas = canvas;
+      this.gl = canvas.getContext('webgl2', {antialias:false, premultipliedAlpha:false});
+      this.ready = false;
+      if(!this.gl){ return; }
+      const gl=this.gl;
+      const vs = `#version 300 es\nin vec2 a_pos; in vec2 i_xy; in vec2 i_wh; in vec3 i_rgb;\nuniform vec2 u_view; out vec3 v_rgb;\nvoid main(){ vec2 px=i_xy + a_pos*i_wh; vec2 clip=(px/u_view)*2.0-1.0; clip.y=-clip.y; gl_Position=vec4(clip,0,1); v_rgb=i_rgb; }`;
+      const fs = `#version 300 es\nprecision mediump float; in vec3 v_rgb; out vec4 outColor; void main(){ outColor=vec4(v_rgb,1.0);} `;
+      function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){console.error(gl.getShaderInfoLog(s));}return s;}
+      const prog=gl.createProgram(), v=sh(gl.VERTEX_SHADER,vs), f=sh(gl.FRAGMENT_SHADER,fs);
+      gl.attachShader(prog,v); 
+      gl.attachShader(prog,f); 
+      gl.linkProgram(prog); 
+      if(!gl.getProgramParameter(prog,gl.LINK_STATUS))
+        {console.error(gl.getProgramInfoLog(prog));}
+      
+        this.prog=prog; gl.useProgram(prog);
+      
+      this.vao=gl.createVertexArray(); gl.bindVertexArray(this.vao);
+      const quad=new Float32Array([0,0, 1,0, 1,1, 0,0, 1,1, 0,1]);
+      const quadBuf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf); gl.bufferData(gl.ARRAY_BUFFER,quad,gl.STATIC_DRAW);
+      const a_pos=gl.getAttribLocation(prog,'a_pos'); gl.enableVertexAttribArray(a_pos); gl.vertexAttribPointer(a_pos,2,gl.FLOAT,false,0,0);
+      this.xyBuf=gl.createBuffer(); this.whBuf=gl.createBuffer(); this.rgbBuf=gl.createBuffer();
+      const i_xy=gl.getAttribLocation(prog,'i_xy'), i_wh=gl.getAttribLocation(prog,'i_wh'), i_rgb=gl.getAttribLocation(prog,'i_rgb');
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.xyBuf); gl.enableVertexAttribArray(i_xy); gl.vertexAttribPointer(i_xy,2,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(i_xy,1);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.whBuf); gl.enableVertexAttribArray(i_wh); gl.vertexAttribPointer(i_wh,2,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(i_wh,1);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.rgbBuf); gl.enableVertexAttribArray(i_rgb); gl.vertexAttribPointer(i_rgb,3,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(i_rgb,1);
+      this.u_view=gl.getUniformLocation(prog,'u_view'); this.ready=true;
+    }
+    resize(w,h,dpr){
+      const gl=this.gl;
+      this.canvas.width=w*dpr; this.canvas.height=h*dpr; this.canvas.style.width=w+'px'; this.canvas.style.height=h+'px';
+      gl.viewport(0,0,this.canvas.width,this.canvas.height);
+      gl.useProgram(this.prog); gl.uniform2f(this.u_view,this.canvas.width,this.canvas.height);
+    }
+    draw(bars,colors){
+      if(!this.ready) return;
+      const gl=this.gl;
+      gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
+      const n=bars.length/4; const xy=new Float32Array(n*2), wh=new Float32Array(n*2);
+      for(let i=0;i<n;i++){ xy[i*2]=bars[i*4]; xy[i*2+1]=bars[i*4+1]; wh[i*2]=bars[i*4+2]; wh[i*2+1]=bars[i*4+3]; }
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.xyBuf); gl.bufferData(gl.ARRAY_BUFFER,xy,gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.whBuf); gl.bufferData(gl.ARRAY_BUFFER,wh,gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.rgbBuf); gl.bufferData(gl.ARRAY_BUFFER,colors,gl.DYNAMIC_DRAW);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,n);
+    }
+  }
+
+  // Offscreen 2D worker code
+  const workerSrc = `\nself.onmessage = (e)=>{\n  const {type} = e.data || {};\n  if(type==='init'){ self.canvas = e.data.canvas; self.ctx = self.canvas.getContext('2d'); self.dpr = e.data.dpr||1; }\n  else if(type==='resize'){ const {width,height,dpr} = e.data; self.canvas.width=width*dpr; self.canvas.height=height*dpr; self.dpr=dpr; }\n  else if(type==='draw'){ const {bars,colors,width,height} = e.data; const ctx=self.ctx; ctx.setTransform(self.dpr,0,0,self.dpr,0,0); ctx.clearRect(0,0,width,height);\n    for(let i=0;i<bars.length;i+=4){ const x=bars[i], y=bars[i+1], w=bars[i+2], h=bars[i+3]; const c=(i/4)*3; const r=colors[c], g=colors[c+1], b=colors[c+2];\n      ctx.fillStyle='rgb(' + ((r*255)|0)+','+((g*255)|0)+','+((b*255)|0)+')'; ctx.fillRect(x,y,w,h); ctx.strokeStyle='rgba(17,24,39,.3)'; ctx.strokeRect(x,y,w,h); }\n  } };`;
+
+  const RenderKind = { Auto:'auto', WebGL2:'webgl2', TwoD:'2d' };
+  let currentKind = RenderKind.Auto, glRenderer=null, worker=null, workerReady=false, isOffscreen=false;
+
+  function pickAuto(){
+    if('OffscreenCanvas' in window && 'Worker' in window) return 'offscreen2d';
+    const gl = barsCanvas.getContext('webgl2');
+    if(gl){ return RenderKind.WebGL2; }
+    return RenderKind.TwoD;
+  }
+  function ensureRenderer(kind){
+    if(kind===RenderKind.Auto){ return ensureRenderer(pickAuto()); }
+    if(kind==='offscreen2d'){
+      if(worker) { isOffscreen = true; return 'offscreen2d'; }
+      try{
+        const blob=new Blob([workerSrc],{type:'application/javascript'});
+        const url=URL.createObjectURL(blob);
+        worker=new Worker(url);
+        const off=barsCanvas.transferControlToOffscreen();
+        const dpr=Math.min(window.devicePixelRatio||1,2);
+        worker.postMessage({type:'init', canvas:off, dpr}, [off]);
+        workerReady=true; isOffscreen = true; return 'offscreen2d';
+      }catch(e){ console.warn('Offscreen2D failed', e); worker=null; workerReady=false; isOffscreen=false; return ensureRenderer(RenderKind.WebGL2); }
+    }
+    isOffscreen = false;
+    if(kind===RenderKind.WebGL2){
+      if(glRenderer && glRenderer.ready) return RenderKind.WebGL2;
+      glRenderer=new WebGLBars(barsCanvas);
+      if(glRenderer && glRenderer.ready) return RenderKind.WebGL2;
+      return RenderKind.TwoD;
+    }
+    return RenderKind.TwoD;
+  }
+
+  rendererSel.addEventListener('change', ()=>{ currentKind=rendererSel.value; ensureRenderer(currentKind); onResize(); });
+
+  // ===== LEFT TABLE on CANVAS =====
+  const COLS = [80, 140, 100, 120, 120]; // widths in px: ID, Name, Distance, From, To
+  const COL_X = (function(){ let a=[8]; for(let i=0;i<COLS.length-1;i++){ a.push(8 + COLS.slice(0,i+1).reduce((s,x)=>s+x,0)); } return a; })();
+
+  function drawLeftCanvas(){
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    const w = leftCanvas.clientWidth; const h = leftCanvas.clientHeight;
+    const ctx = leftCanvas.getContext('2d');
+    leftCanvas.width = w*dpr; leftCanvas.height = h*dpr; leftCanvas.style.width=w+'px'; leftCanvas.style.height=h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+
+    // Zebra rows
+    ctx.fillStyle = '#fafafa';
+    for(let i=0;i<viewportRows+BUFFER*2;i+=2){ ctx.fillRect(0,i*ROW_H, w, ROW_H); }
+
+    // Hover highlight
+    if(hoveredRel >= 0){ ctx.fillStyle='rgba(0,0,0,0.04)'; ctx.fillRect(0, hoveredRel*ROW_H, w, ROW_H); }
+
+    // Selected outline (if within viewport)
+    if(selectedAbs >= 0 && selectedAbs >= baseRow && selectedAbs < baseRow + viewportRows + BUFFER*2){
+      const i = selectedAbs - baseRow; ctx.strokeStyle='#2563eb'; ctx.lineWidth=2; ctx.strokeRect(1, i*ROW_H+1, w-2, ROW_H-2);
+    }
+
+    // Column grid lines
+    ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1; ctx.beginPath();
+    let x = 0; for(const cw of COLS){ x += cw; ctx.moveTo(x,0); ctx.lineTo(x,h); }
+    ctx.stroke();
+
+    // Text
+    ctx.fillStyle = '#111';
+    ctx.font = '12px system-ui,-apple-system,Segoe UI,Roboto,Helvetica Neue,Arial,Noto Sans,Liberation Sans,sans-serif';
+    ctx.textBaseline = 'middle';
+    const count = Math.min(ROWS - baseRow, viewportRows + BUFFER*2);
+    for(let i=0;i<count;i++){
+      const r = baseRow + i;
+      const {id,name,distance,start,end} = getRow(r);
+      const y = i*ROW_H + ROW_H/2;
+      ctx.fillText(String(id), COL_X[0], y);
+      ctx.fillText(name, COL_X[1], y);
+      ctx.fillText(distance, COL_X[2], y);
+      ctx.fillText(fmtMin(start), COL_X[3], y);
+      ctx.fillText(fmtMin(end), COL_X[4], y);
+    }
+  }
+
+  function leftHitTest(clientX, clientY){
+    const rect = leftCanvas.getBoundingClientRect();
+    const y = clientY - rect.top;
+    const i = Math.floor(y / ROW_H);
+    return (i>=0 && i < viewportRows + BUFFER*2) ? i : -1;
+  }
+
+  leftCanvas.addEventListener('mousemove', (e)=>{ hoveredRel = leftHitTest(e.clientX, e.clientY); renderOverlay(); drawLeftCanvas(); });
+  leftCanvas.addEventListener('mouseleave', ()=>{ hoveredRel = -1; renderOverlay(); drawLeftCanvas(); });
+  leftCanvas.addEventListener('click', (e)=>{ const i = leftHitTest(e.clientX, e.clientY); if(i>=0){ selectedAbs = baseRow + i; renderOverlay(); drawLeftCanvas(); }});
+
+  // ===== Right overlay (hover/selection + crosshair) =====
+  function renderOverlay(){
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    const w = overlayCanvas.clientWidth, h = overlayCanvas.clientHeight;
+    const ctx = overlayCanvas.getContext('2d');
+    overlayCanvas.width=w*dpr; overlayCanvas.height=h*dpr; overlayCanvas.style.width=w+'px'; overlayCanvas.style.height=h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+
+    // hover row fill
+    if(hoveredRel >= 0){ ctx.fillStyle='rgba(37,99,235,0.08)'; ctx.fillRect(0, hoveredRel*ROW_H, w, ROW_H); }
+
+    // selection outline (if in viewport)
+    if(selectedAbs >= 0 && selectedAbs >= baseRow && selectedAbs < baseRow + viewportRows + BUFFER*2){
+      const i = selectedAbs - baseRow; ctx.strokeStyle='rgba(37,99,235,1)'; ctx.lineWidth=2; ctx.strokeRect(1, i*ROW_H+1, w-2, ROW_H-2);
+    }
+
+    // crosshair — fills viewport
+    if(crossX >= 0 && crossY >= 0){
+      ctx.beginPath();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(100,116,139,0.7)'; // slate-500-ish
+      // pixel align for crisp 1px lines
+      const vx = Math.round(crossX) + 0.5;
+      const vy = Math.round(crossY) + 0.5;
+      // vertical line
+      ctx.moveTo(vx, 0); ctx.lineTo(vx, h);
+      // horizontal line
+      ctx.moveTo(0, vy); ctx.lineTo(w, vy);
+      ctx.stroke();
+    }
+  }
+
+  function updateTooltip(e){
+    const rect = barsCanvas.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const i = Math.floor(y / ROW_H);
+    hoveredRel = (i>=0 && i < viewportRows + BUFFER*2) ? i : -1;
+    if(hoveredRel >= 0){
+      const r = baseRow + hoveredRel;
+      const row = getRow(r);
+      tooltip.innerHTML = `<span class="k">#${row.id}</span>${row.name}<br><span class="k">From</span>${fmtMin(row.start)} <span class="k">→</span> ${fmtMin(row.end)}<br><span class="k">Distance</span>${row.distance}`;
+      tooltip.style.left = e.clientX + 'px';
+      tooltip.style.top = e.clientY + 'px';
+      tooltip.style.opacity = '1';
+    } else {
+      tooltip.style.opacity = '0';
+    }
+    renderOverlay();
+    drawLeftCanvas();
+  }
+  function clearTooltip(){ hoveredRel = -1; crossX = -1; crossY = -1; tooltip.style.opacity='0'; renderOverlay(); drawLeftCanvas(); }
+
+  // Track mouse over the overlay for crosshair + tooltip
+  overlayCanvas.addEventListener('mousemove', (e)=>{
+    const rect = overlayCanvas.getBoundingClientRect();
+    crossX = e.clientX - rect.left;
+    crossY = e.clientY - rect.top;
+    updateTooltip(e);
+  });
+  overlayCanvas.addEventListener('mouseleave', ()=>{ clearTooltip(); });
+  overlayCanvas.addEventListener('click', (e)=>{
+    const rect = barsCanvas.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const i = Math.floor(y / ROW_H);
+    if(i>=0 && i < viewportRows + BUFFER*2){ selectedAbs = baseRow + i; renderOverlay(); drawLeftCanvas(); }
+  });
+
+  // ===== Scrollbar logic =====
+  function updateThumb(){
+    const trackH = vscroll.clientHeight;
+    const page = viewportRows;
+    const thumbH = Math.max(20, Math.round(trackH * (page / ROWS)));
+    const maxTop = trackH - thumbH;
+    const t = (baseRow) / Math.max(1,(ROWS - page));
+    const top = Math.round(maxTop * t);
+    thumb.style.height = thumbH + 'px';
+    thumb.style.top = top + 'px';
+  }
+
+  // ===== Horizontal scrollbar logic (pan time window) =====
+  function updateHThumb(){
+    if(!hscroll || !hthumb) return;
+    if(LOCK_FULL_TIMELINE){
+      // Full span visible; thumb fills track
+      hthumb.style.left = '0px';
+      hthumb.style.width = hscroll.clientWidth + 'px';
+      return;
+    }
+    const trackW = hscroll.clientWidth;
+    const total = END_MIN - START_MIN;
+    const span = xDomain[1] - xDomain[0];
+    const thumbW = Math.max(30, Math.round(trackW * (span / total)));
+    const maxLeft = Math.max(0, trackW - thumbW);
+    const t = (xDomain[0] - START_MIN) / Math.max(1e-9, (total - span));
+    const left = Math.round(maxLeft * Math.max(0, Math.min(1, t)));
+    hthumb.style.width = thumbW + 'px';
+    hthumb.style.left = left + 'px';
+  }
+
+  let hdrag = null;
+  if(hthumb){
+    if(LOCK_FULL_TIMELINE){ hthumb.style.cursor='default'; }
+    hthumb.addEventListener('mousedown', (e)=>{
+      if(LOCK_FULL_TIMELINE) return;
+      e.preventDefault();
+      hdrag = { startX: e.clientX, startLeft: hthumb.offsetLeft };
+    });
+  }
+  window.addEventListener('mousemove', (e)=>{
+    if(LOCK_FULL_TIMELINE) return;
+    if(!hdrag || !hscroll || !hthumb) return;
+    const trackW = hscroll.clientWidth;
+    const thumbW = hthumb.clientWidth;
+    const maxLeft = Math.max(0, trackW - thumbW);
+    const dx = e.clientX - hdrag.startX;
+    const newLeft = Math.max(0, Math.min(maxLeft, hdrag.startLeft + dx));
+    const t = (maxLeft === 0) ? 0 : (newLeft / maxLeft);
+
+    const total = END_MIN - START_MIN;
+    const span = xDomain[1] - xDomain[0];
+    const start = START_MIN + t * (total - span);
+    const end = start + span;
+
+    xDomain = snapDomainToStep([start, end], 5, 5);
+    xScale.domain(xDomain);
+    drawAxis();
+    renderAll();
+  });
+  window.addEventListener('mouseup', ()=>{ hdrag = null; });
+
+  function scrollBy(deltaRows){
+    baseRow = Math.max(0, Math.min(ROWS - viewportRows, baseRow + deltaRows));
+    renderAll();
+  }
+  leftPane.addEventListener('wheel', (e)=>{ e.preventDefault(); scrollBy(Math.sign(e.deltaY)*Math.max(1,Math.round(viewportRows*0.1))); }, {passive:false});
+  rightPane.addEventListener('wheel', (e)=>{ e.preventDefault(); scrollBy(Math.sign(e.deltaY)*Math.max(1,Math.round(viewportRows*0.1))); }, {passive:false});
+
+  let drag=null;
+  thumb.addEventListener('mousedown', (e)=>{
+    e.preventDefault();
+    const trackH = vscroll.clientHeight;
+    const thumbH = thumb.clientHeight;
+    const maxTop = trackH - thumbH;
+    drag = {startY:e.clientY, startTop: thumb.offsetTop, maxTop};
+  });
+  window.addEventListener('mousemove', (e)=>{
+    if(!drag) return;
+    const dy = e.clientY - drag.startY;
+    const newTop = Math.max(0, Math.min(drag.maxTop, drag.startTop + dy));
+    const t = newTop / Math.max(1, drag.maxTop);
+    baseRow = Math.round( (ROWS - viewportRows) * t );
+    renderAll();
+  });
+  window.addEventListener('mouseup', ()=>{ drag=null; });
+
+  // ===== Resize + DPI =====
+  function onResize(){
+    const bodyH = document.querySelector('#leftPane .body').clientHeight;
+    viewportRows = Math.max(1, Math.floor(bodyH / ROW_H));
+
+    // Left canvas sizing
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    const lw = leftCanvas.parentElement.clientWidth; const lh = bodyH;
+    leftCanvas.width = lw*dpr; leftCanvas.height = lh*dpr; leftCanvas.style.width=lw+'px'; leftCanvas.style.height=lh+'px';
+
+    const w = rightPane.clientWidth; const h = Math.max(1, bodyH - 12);
+
+    // Grid canvas sizing
+    gridCanvas.width=w*dpr; gridCanvas.height=h*dpr; gridCanvas.style.width=w+'px'; gridCanvas.style.height=h+'px';
+
+    // Bars canvas sizing / renderer
+    if(isOffscreen){
+      barsCanvas.style.width=w+'px'; barsCanvas.style.height=h+'px';
+      if(worker && workerReady){ worker.postMessage({type:'resize', width:w, height:h, dpr}); }
+    }else{
+      const wantsGL = (ensureRenderer(currentKind) === RenderKind.WebGL2);
+      if(wantsGL){
+        if(!glRenderer || !glRenderer.ready){ glRenderer = new WebGLBars(barsCanvas); }
+        if(glRenderer && glRenderer.ready){ glRenderer.resize(w,h,dpr); }
+      }else{
+        const ctx = barsCanvas.getContext('2d');
+        barsCanvas.width=w*dpr; barsCanvas.height=h*dpr; barsCanvas.style.width=w+'px'; barsCanvas.style.height=h+'px';
+        ctx.setTransform(dpr,0,0,dpr,0,0);
+      }
+    }
+
+    // Overlay
+    overlayCanvas.width=w*dpr; overlayCanvas.height=h*dpr; overlayCanvas.style.width=w+'px'; overlayCanvas.style.height=h+'px';
+    xRange=[0,w]; xScale.range(xRange);
+    drawAxis(); initSlider(); renderAll();
+  }
+  window.addEventListener('resize', onResize);
+
+  // ===== Zoom =====
+  zoomRange.addEventListener('input', ()=>{
+    if(LOCK_FULL_TIMELINE) return;
+    const total = END_MIN - START_MIN;
+    const t = zoomRange.value/100;
+    const minSpan = Math.max(5, total*.01); // don't zoom past 5 minutes
+    const span = total*(.9 - .89*t) + minSpan;
+    const mid=(xDomain[0]+xDomain[1])/2;
+    xDomain = snapDomainToStep([ mid - span/2, mid + span/2 ], 5, 5);
+    xScale.domain(xDomain);
+    drawAxis(); renderAll();
+  });
+
+  // ===== Export PNG of viewport =====
+  exportPngBtn.addEventListener('click', ()=>{
+    const w = gridCanvas.clientWidth, h = gridCanvas.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    const out = document.createElement('canvas');
+    out.width = w*dpr; out.height = h*dpr;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(gridCanvas, 0, 0);
+    ctx.drawImage(barsCanvas, 0, 0);
+    ctx.drawImage(overlayCanvas, 0, 0);
+    const url = out.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gantt_viewport_${Date.now()}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+
+  // ===== Render orchestrator =====
+  function renderBars(){
+    const {bars, colors} = collectBars();
+    const w = barsCanvas.clientWidth, h = barsCanvas.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio||1,2);
+    const kind = ensureRenderer(currentKind);
+    if(kind==='offscreen2d' && worker && workerReady){
+      worker.postMessage({type:'resize', width:w, height:h, dpr});
+      worker.postMessage({type:'draw', bars, colors, width:w, height:h}, [bars.buffer, colors.buffer]);
+      return;
+    }
+    if(kind===RenderKind.WebGL2 && glRenderer && glRenderer.ready){
+      glRenderer.resize(w,h,dpr);
+      glRenderer.draw(bars, colors); return;
+    }
+    const ctx = barsCanvas.getContext('2d');
+    barsCanvas.width = w*dpr; barsCanvas.height = h*dpr; barsCanvas.style.width=w+'px'; barsCanvas.style.height=h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    drawBars2D(ctx, bars, colors);
+  }
+
+  function renderAll(){
+    lockFullTimeline();
+    drawGrid();
+    renderBars();
+    drawLeftCanvas();
+    renderOverlay();
+    updateThumb();
+    updateHThumb();
+
+    const count2 = Math.min(ROWS - baseRow, viewportRows + BUFFER*2);
+    visibleCountEl.textContent = String(count2);
+    rowRangeEl.textContent = `${baseRow+1}–${baseRow+count2} / ${ROWS}`;
+  }
+
+  // ===== Tiny self-tests (run once on load) =====
+  function selfTests(){
+    try{
+      console.assert(typeof makeScale === 'function', 'makeScale present');
+      const s = makeScale([0,10],[0,100]);
+      console.assert(s(5) === 50, 'scale midpoint');
+      const r = getRow(0);
+      console.assert(r && r.id === 1 && typeof r.start === 'number' && typeof r.end === 'number', 'getRow ok');
+      console.assert(document.getElementById('leftCanvas'), 'leftCanvas exists');
+      console.assert(document.getElementById('overlayCanvas'), 'overlayCanvas exists');
+      console.info('%cSelf-tests passed','color:green');
+    }catch(err){
+      console.error('Self-tests failed', err);
+    }
+  }
+
+  // Init
+  ensureRenderer(currentKind);
+  onResize();
+  selfTests();
+})();
+</script>
+</body>
+</html>
